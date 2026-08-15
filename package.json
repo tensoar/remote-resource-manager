@@ -1,0 +1,32 @@
+{
+  "name": "remote-resource-manager",
+  "private": true,
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev:agent": "turbo dev --filter=@rsm/agent",
+    "dev:manager": "turbo dev --filter=@rsm/manager",
+    "dev:app": "turbo dev --filter=@rsm/app",
+    "dev:all": "turbo dev",
+    "build:agent": "turbo build --filter=@rsm/agent",
+    "build:manager": "turbo build --filter=@rsm/manager",
+    "build:app-web": "turbo build:web --filter=@rsm/app",
+    "type-check": "turbo type-check"
+  },
+  "devDependencies": {
+    "turbo": "^2",
+    "typescript": "^5"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "^11.21.0",
+      "onFail": "download"
+    }
+  },
+  "type": "module"
+}
