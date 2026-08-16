@@ -1,0 +1,15 @@
+app:
+  port: 56002
+  webdav:
+    username: agent
+    password: agent
+  locations:
+    - path: ~
+      alias: Home
+      readOnly: false
+      enableCache: false
+
+manager:
+  host: localhost
+  port: 56001
+  useHttps: false
