@@ -1,12 +1,13 @@
 app:
-  port: 56002
-  webdav:
+  port: 16700
+  webDAV:
     username: agent
     password: agent
+  publicKey: 'key'
   locations:
-    - path: ~
+    - path: '~'
       alias: Home
-      readOnly: false
+      readonly: false
       enableCache: false
 
 manager:
