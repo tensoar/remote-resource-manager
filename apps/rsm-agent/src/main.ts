@@ -1,15 +1,31 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
+import { v2 as webdav } from 'webdav-server';
 import { AppModule } from './AppModule';
 import config from "./config/config";
+import { LoggingMiddleware } from "@rsm/shared-web";
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  const port = config.app.port
-  await app.listen(port);
-  console.log(`RSM Agent running on http://0.0.0.0:${port}`);
+    const app = await NestFactory.create(AppModule);
+
+    // use webdav
+    const webdavServer = new webdav.WebDAVServer();
+    for (const location of config.app.locations) {
+        Logger.log(`Mount webdav path: ${location.path} to /${location.alias}`);
+        const status = webdavServer.setFileSystemSync(`/${location.alias.trim()}`, new webdav.PhysicalFileSystem(location.path.trim()));
+        if (!status) {
+            Logger.error(`Mount webdav path: ${location.alias} failed ...`);
+            process.exit(1);
+        }
+    }
+    app.use(LoggingMiddleware.create(app))
+    app.use(webdav.extensions.express("/webdav", webdavServer));
+    const port = config.app.port
+    await app.listen(port);
+    console.log(`RSM Agent running on http://0.0.0.0:${port}`);
 }
 
 bootstrap().then(() => {
-  console.log('Agent started successfully.');
+    console.log('Agent started successfully.');
 });

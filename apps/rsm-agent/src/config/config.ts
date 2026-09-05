@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "node:os";
 import path from "path";
 import {load} from "js-yaml";
 import {
@@ -89,7 +90,7 @@ function plainConsoleValidationErrors(errors: ValidationError[] | undefined) {
     }
 }
 
-const configFilePath = process.env.CONF || path.join(import.meta.dirname, "..", "..", "config.yaml");
+const configFilePath = process.env.CONF || path.join(__dirname, "..", "..", "config.yaml");
 
 if (!fs.existsSync(configFilePath)) {
     throw new Error(`config file does not exist: ${configFilePath}`);
@@ -98,6 +99,13 @@ if (!fs.existsSync(configFilePath)) {
 }
 
 const conf = load(fs.readFileSync(configFilePath, "utf8")) as Configuration;
+
+for (const location of conf.app.locations) {
+    if (location.path.startsWith("~")) {
+        location.path = location.path.replace("~", os.homedir());
+    }
+}
+
 const errors = validateSync(plainToClass(Configuration, conf));
 if (errors.length > 0) {
     plainConsoleValidationErrors(errors);

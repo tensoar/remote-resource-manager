@@ -5,8 +5,12 @@ app:
     password: agent
   publicKey: 'key'
   locations:
-    - path: '~'
-      alias: Home
+    - path: '~/Pictures'
+      alias: Pictures
+      readonly: false
+      enableCache: false
+    - path: '~/Downloads'
+      alias: Downloads
       readonly: false
       enableCache: false
 

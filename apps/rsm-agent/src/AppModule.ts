@@ -1,8 +1,9 @@
 import { Module } from "@nestjs/common";
+import {WebModule} from "./module/WebModule";
 
 @Module({
-    imports: [],
+    imports: [WebModule],
     controllers: [],
-    providers: [],
+    providers: []
 })
 export class AppModule {}
