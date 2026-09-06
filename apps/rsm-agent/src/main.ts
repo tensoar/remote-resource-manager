@@ -2,8 +2,8 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from '@nestjs/common';
 import { v2 as webdav } from 'webdav-server';
-import { AppModule } from './AppModule';
-import config from "./config/config";
+import { AppModule } from './AppModule.js';
+import config from "./config/config.js";
 import { LoggingMiddleware } from "@rsm/shared-web";
 
 async function bootstrap() {

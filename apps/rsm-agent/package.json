@@ -9,6 +9,7 @@
     "start:prod": "node dist/main.js",
     "type-check": "tsc --noEmit"
   },
+  "type": "module",
   "keywords": [],
   "author": "",
   "license": "ISC",

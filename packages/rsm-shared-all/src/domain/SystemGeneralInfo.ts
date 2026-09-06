@@ -28,5 +28,10 @@ export interface SystemGeneralInfo {
         mtu: number,
         speed: number | null,
         dhcp: boolean
+    },
+    baseboard: {
+        manufacturer: string,
+        model: string,
+        version: string,
     }
 }

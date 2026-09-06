@@ -2,10 +2,11 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
+    "rootDir": "./",
     "outDir": "./dist",
     "composite": true,
     "declaration": true
   },
+  "include":["**/*"],
   "exclude": ["node_modules", "dist"]
 }

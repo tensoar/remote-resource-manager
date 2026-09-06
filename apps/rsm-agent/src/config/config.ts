@@ -14,6 +14,10 @@ import {
     ValidationError
 } from "class-validator";
 import {plainToClass, Type} from "class-transformer";
+import {fileURLToPath} from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 class WebDAVConf {
     @IsNotEmpty({message: "Web dav username cannot be empty"})
@@ -90,7 +94,7 @@ function plainConsoleValidationErrors(errors: ValidationError[] | undefined) {
     }
 }
 
-const configFilePath = process.env.CONF || path.join(__dirname, "..", "..", "config.yaml");
+const configFilePath = process.env.AGENT_CONF || path.join(__dirname, "..", "..", "config.yaml");
 
 if (!fs.existsSync(configFilePath)) {
     throw new Error(`config file does not exist: ${configFilePath}`);
