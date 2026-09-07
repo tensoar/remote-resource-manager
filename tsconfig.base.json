@@ -11,12 +11,6 @@
     "isolatedModules": true,
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-    "jsx": "react-jsx",
-    "paths": {
-      "@rsm/shared-all": ["./packages/rsm-shared-all"],
-      "@rsm/shared-all/*": ["./packages/rsm-shared-all/*"],
-      "@rsm/shared-web": ["./packages/rsm-shared-web"],
-      "@rsm/shared-web/*": ["./packages/rsm-shared-web/*"]
-    }
+    "jsx": "react-jsx"
   }
 }

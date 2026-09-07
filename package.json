@@ -15,6 +15,7 @@
     "type-check": "turbo type-check"
   },
   "devDependencies": {
+    "cross-env": "^10.1.0",
     "turbo": "^2",
     "typescript": "^5"
   },

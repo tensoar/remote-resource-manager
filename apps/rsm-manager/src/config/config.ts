@@ -14,6 +14,10 @@ import {
     ValidationError
 } from "class-validator";
 import {Type} from "class-transformer";
+import {fileURLToPath} from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export class AppConf {
     @IsInt({message: "App port must be Integer"})
@@ -26,6 +30,9 @@ export class AppConf {
 
     @IsNotEmpty({message: "password cannot be empty"})
     password: string = "";
+
+    @IsNotEmpty({message: "data dir cannot be empty"})
+    dataDir: string = "";
 }
 class Configuration {
     @ValidateNested()
@@ -42,5 +49,17 @@ if (!fs.existsSync(configFilePath)) {
 }
 
 const conf = load(fs.readFileSync(configFilePath, "utf8")) as Configuration;
+
+if (process.env.NODE_ENV === "development") {
+    const projectDataDir = path.join(__dirname, "..", "..", "data");
+    console.log(`development env, set data dir to project path: ${configFilePath} ...`);
+    conf.app.dataDir = projectDataDir;
+}
+
+if (!fs.existsSync(conf.app.dataDir)) {
+    console.log(`data dir does not exist: ${conf.app.dataDir}, will create it ...`);
+    fs.mkdirSync(conf.app.dataDir);
+    console.log(`${conf.app.dataDir} has been created ...`);
+}
 
 export default conf;

@@ -2,17 +2,16 @@
   "name": "@rsm/shared-all",
   "version": "1.0.0",
   "description": "",
-  "main": "./src/index.ts",
+  "main": "./dist/index.js",
   "scripts": {
     "type-check": "tsc --noEmit",
-    "build": "tsup && tsc --emitDeclarationOnly"
+    "build": "tsc -p tsconfig.json"
   },
   "type": "module",
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "tsup": "^8.5.1",
     "typescript": "^5"
   }
 }

@@ -2,10 +2,10 @@
   "name": "@rsm/agent",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "./dist/main.js",
   "scripts": {
     "build": "nest build",
-    "dev": "tsx watch --tsconfig ./tsconfig.json  src/main.ts",
+    "dev": "tsx watch --tsconfig tsconfig.json src/main.ts",
     "start:prod": "node dist/main.js",
     "type-check": "tsc --noEmit"
   },

@@ -2,3 +2,4 @@ app:
   port: 16000
   username: 'manager'
   password: 'manager'
+  dataDir: '.'
