@@ -234,9 +234,9 @@ importers:
       '@rsm/shared-all':
         specifier: workspace:*
         version: link:../../packages/rsm-shared-all
-      '@rsm/shared-web':
+      '@rsm/shared-backend':
         specifier: workspace:*
-        version: link:../../packages/rsm-shared-web
+        version: link:../../packages/rsm-shared-backend
       class-transformer:
         specifier: ^0.5.1
         version: 0.5.1
@@ -295,9 +295,9 @@ importers:
       '@rsm/shared-all':
         specifier: workspace:*
         version: link:../../packages/rsm-shared-all
-      '@rsm/shared-web':
+      '@rsm/shared-backend':
         specifier: workspace:*
-        version: link:../../packages/rsm-shared-web
+        version: link:../../packages/rsm-shared-backend
       better-sqlite3:
         specifier: ^13.0.3
         version: 13.0.3
@@ -342,7 +342,7 @@ importers:
         specifier: ^5
         version: 5.9.3
 
-  packages/rsm-shared-web:
+  packages/rsm-shared-backend:
     dependencies:
       '@nestjs/common':
         specifier: ^11.2.0

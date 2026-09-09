@@ -5,7 +5,10 @@
     "rootDir": "./src",
     "outDir": "./dist",
     "composite": true,
-    "declaration": true
+    "declaration": true,
+    "target": "ES2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext"
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist"]
