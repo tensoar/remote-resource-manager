@@ -4,7 +4,7 @@ import { Logger } from '@nestjs/common';
 import { v2 as webdav } from 'webdav-server';
 import { AppModule } from './AppModule.js';
 import config from "./config/config.js";
-import { LoggingMiddleware } from "@rsm/shared-web";
+import { LoggingMiddleware } from "@rsm/shared-backend";
 
 async function bootstrap() {
     const app = await NestFactory.create(AppModule);
@@ -12,10 +12,10 @@ async function bootstrap() {
     // use webdav
     const webdavServer = new webdav.WebDAVServer();
     for (const location of config.app.locations) {
-        Logger.log(`Mount webdav path: ${location.path} to /${location.alias}`);
+        Logger.log(`Mount webDAV path: ${location.path} to /${location.alias}`);
         const status = webdavServer.setFileSystemSync(`/${location.alias.trim()}`, new webdav.PhysicalFileSystem(location.path.trim()));
         if (!status) {
-            Logger.error(`Mount webdav path: ${location.alias} failed ...`);
+            Logger.error(`Mount webDAV path: ${location.alias} failed ...`);
             process.exit(1);
         }
     }
