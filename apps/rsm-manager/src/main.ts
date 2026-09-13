@@ -5,6 +5,7 @@ import {LoggingMiddleware} from "@rsm/shared-backend";
 import config from "./config/config.js";
 import bodyParser from "body-parser";
 import {GatewayService} from "./service/GatewayService.js";
+import {UserService} from "./service/UserService.js";
 
 async function bootstrap() {
     const app = await NestFactory.create(AppModule, {
@@ -14,8 +15,9 @@ async function bootstrap() {
     app.use(LoggingMiddleware.create(app));
 
     //TODO: Replace AUTH
-    app.use((req: any, res: any, next: () => any) => {
+    app.use(async (req: any, res: any, next: () => any) => {
         req.userId = 1;
+        req.curUser = await app.get(UserService).getRep().findOne({where: {id: req.userId}});
         next();
     })
 

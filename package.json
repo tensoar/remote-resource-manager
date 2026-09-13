@@ -12,6 +12,10 @@
     "build:agent": "turbo build --filter=@rsm/agent",
     "build:manager": "turbo build --filter=@rsm/manager",
     "build:app-web": "turbo build:web --filter=@rsm/app",
+
+    "run:app-web": "pnpm --filter rsm-app run web",
+    "run:app-android": "pnpm --filter rsm-app run android",
+    "run:app-lint": "pnpm --filter rsm-app run lint",
     "type-check": "turbo type-check"
   },
   "devDependencies": {
