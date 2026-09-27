@@ -1,5 +1,5 @@
 import axios, {AxiosInstance, AxiosRequestConfig, AxiosResponse, HttpStatusCode} from "axios";
-import MessageHub from "@/util/MessageHub";
+import { MessageHub } from "@/util";
 import {ApiInfo} from "@/rest/types";
 
 type Body<T=any> = {
@@ -33,7 +33,7 @@ const ApiSuccessCode = 1000;
 //     return config;
 // }
 
-export default class AxiosWrapper<T extends AxiosResponse<any>> {
+export class AxiosWrapper<T extends AxiosResponse<any>> {
     static createInstance(config: AxiosRequestConfig<any>) {
         const instance = axios.create(config);
         // instance.interceptors.request.use(requestInterceptor);

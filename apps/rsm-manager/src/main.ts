@@ -9,7 +9,11 @@ import {UserService} from "./service/UserService.js";
 
 async function bootstrap() {
     const app = await NestFactory.create(AppModule, {
-        bodyParser: false
+        bodyParser: false,
+    });
+
+    app.enableCors({
+        allowedOrigins: ['*'],
     });
 
     app.use(LoggingMiddleware.create(app));

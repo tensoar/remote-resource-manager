@@ -1,7 +1,8 @@
 import {Button, Card, Typography, useThemeColor} from "heroui-native";
-import type {JSX} from "react";
+import {JSX, useEffect, useState} from "react";
 import {View, ScrollView, Platform} from "react-native";
 import Svg, {Path} from "react-native-svg";
+import {RestHub} from "@/rest";
 
 function HeroUILogo({tintColor}: { tintColor: string }): JSX.Element {
     return (
@@ -33,6 +34,16 @@ function HeroUILogo({tintColor}: { tintColor: string }): JSX.Element {
 export default function HomeTab(): JSX.Element {
     const themeColorForeground = useThemeColor("foreground");
 
+    const [hardwareInfo, setHardwareInfo] = useState<any>({})
+
+    useEffect(() => {
+        const init = async () => {
+            const hi = await RestHub.getAgentHardwareGeneralInfo(1);
+            setHardwareInfo(hi);
+        }
+        init();
+    }, []);
+
     return (
         <ScrollView
             className="flex-1 w-full web-scroll-overlay"
@@ -47,12 +58,7 @@ export default function HomeTab(): JSX.Element {
             >
                 <HeroUILogo tintColor={themeColorForeground}/>
                 <Typography.Paragraph className="text-center">
-                    A modern starter for React Native, preconfigured with HeroUI Native, Uniwind, and Expo
-                    Router. Edit{" "}
-                    <Typography.Paragraph className="font-semibold">
-                        app/(tabs)/index.tsx
-                    </Typography.Paragraph>{" "}
-                    and watch it reload.
+                    {JSON.stringify(hardwareInfo)}
                 </Typography.Paragraph>
                 <Button className="w-full">Get started</Button>
             </Card>

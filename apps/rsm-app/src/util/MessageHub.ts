@@ -17,14 +17,14 @@ interface NotificationPayload {
 
 export type MessagePayload = ActionPayload | NotificationPayload;
 
-export default class MessageHub {
-    private static handlers: Set<NormalListenerHandler> = new Set();
+export class MessageHub {
+    private static handlers: Set<NormalListenerHandler<MessagePayload>> = new Set();
 
-    static on(handler: NormalListenerHandler) {
+    static on(handler: NormalListenerHandler<MessagePayload>) {
         MessageHub.handlers.add(handler);
     }
 
-    static remove(handler: NormalListenerHandler) {
+    static remove(handler: NormalListenerHandler<MessagePayload>) {
         MessageHub.handlers.delete(handler);
     }
 

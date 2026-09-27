@@ -1,2 +1,2 @@
 
-export type NormalListenerHandler<T = Record<string, any>, R = void> = (payload: T) => R;
+export type NormalListenerHandler<T, R = void> = (payload: T) => R;

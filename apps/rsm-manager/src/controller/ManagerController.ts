@@ -5,7 +5,7 @@ import {User} from "../entity/User.js";
 import {UserService} from "../service/UserService.js";
 import {AgentService} from "../service/AgentService.js";
 
-@Controller('api/manager')
+@Controller('/api/manager')
 export class ManagerController {
     constructor(
         @Inject(UserService) private readonly userService: UserService,

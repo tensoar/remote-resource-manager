@@ -1,14 +1,27 @@
 import {Ionicons} from "@expo/vector-icons";
 import {Tabs} from "expo-router";
-import type {JSX} from "react";
+import {JSX, useEffect} from "react";
 import {useWindowDimensions, View} from "react-native";
 import WebTabs from "@/components/WebTabs";
 import useWebStyle from "@/hooks/useWebStyle";
 import {Folder, Home, Settings} from "lucide-react-native";
+import {MessageHub, MessagePayload} from "@/util";
 
 export default function TabsLayout(): JSX.Element {
     const { width } = useWindowDimensions();
     const useWeb = useWebStyle();
+
+    useEffect(() => {
+        const messageHandler = (payload: MessagePayload) => {
+            if (payload.type === 'notification') {
+                alert(payload.message);
+            }
+        }
+        MessageHub.on(messageHandler);
+        return () => {
+            MessageHub.remove(messageHandler);
+        }
+    })
 
     return (
         <View className="flex-1 bg-background overflow-auto">
