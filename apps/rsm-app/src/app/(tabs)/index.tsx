@@ -1,8 +1,12 @@
-import {Button, Card, Typography, useThemeColor} from "heroui-native";
+import {Button, Card, Separator, Typography, useThemeColor} from "heroui-native";
 import {JSX, useEffect, useState} from "react";
 import {View, ScrollView, Platform} from "react-native";
 import Svg, {Path} from "react-native-svg";
 import {RestHub} from "@/rest";
+import {MessageHub} from "@/util";
+import {IHardwareGeneralInfo} from "@rsm/shared-all";
+import ItemDisplay from "@/components/ItemDisplay";
+import {ComputerIcon, CpuIcon} from "lucide-react-native";
 
 function HeroUILogo({tintColor}: { tintColor: string }): JSX.Element {
     return (
@@ -34,14 +38,19 @@ function HeroUILogo({tintColor}: { tintColor: string }): JSX.Element {
 export default function HomeTab(): JSX.Element {
     const themeColorForeground = useThemeColor("foreground");
 
-    const [hardwareInfo, setHardwareInfo] = useState<any>({})
+    const [hardwareInfo, setHardwareInfo] = useState<IHardwareGeneralInfo | null>(null)
+
+    const loadGeneralData = async () => {
+        const hi = await RestHub.getAgentHardwareGeneralInfo(1);
+        if (!hi.isOk()) {
+            MessageHub.emitNotifier('error', hi.msg);
+            return;
+        }
+        setHardwareInfo(hi.data);
+    }
 
     useEffect(() => {
-        const init = async () => {
-            const hi = await RestHub.getAgentHardwareGeneralInfo(1);
-            setHardwareInfo(hi);
-        }
-        init();
+        loadGeneralData();
     }, []);
 
     return (
@@ -51,16 +60,20 @@ export default function HomeTab(): JSX.Element {
             showsVerticalScrollIndicator={false}
         >
             <Card
-                className="items-center gap-6 h-80"
+                className="gap-1 h-80"
                 style={{
-                    borderRadius: 20
+                    borderRadius: 10
                 }}
             >
-                <HeroUILogo tintColor={themeColorForeground}/>
-                <Typography.Paragraph className="text-center">
-                    {JSON.stringify(hardwareInfo)}
-                </Typography.Paragraph>
-                <Button className="w-full">Get started</Button>
+                <Card.Header>
+                    <Card.Title style={{fontSize: 24}}>硬件</Card.Title>
+                    <Card.Description style={{fontSize: 12}}>服务器的硬件信息</Card.Description>
+                </Card.Header>
+                <Separator variant='thin' />
+                <ItemDisplay icon={<CpuIcon />} label={"CPU:"} value={"I5 10400"} />
+                <ItemDisplay icon={<ComputerIcon />} label={"CPU:"} value={"I5 10400"} />
+                <ItemDisplay icon={<ComputerIcon />} label={"CPU:"} value={"I5 10400"} />
+                <ItemDisplay icon={<ComputerIcon />} label={"CPU:"} value={"I5 10400"} />
             </Card>
 
             <Card

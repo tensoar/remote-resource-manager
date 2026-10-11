@@ -11,15 +11,22 @@ export enum ResponseCode {
 export class R<T> {
     readonly code: ResponseCode;
     readonly data: T;
-    readonly mes: string;
+    readonly msg: string;
     constructor(code: ResponseCode, data: T, msg: string) {
         this.code = code;
         this.data = data;
-        this.mes = msg;
+        this.msg = msg;
     }
 
     isOk() {
         return this.code === ResponseCode.OK;
+    }
+
+    rawParse(r: any) {
+        if (!r || typeof r !== 'object') {
+            throw new Error("Unexpected response object");
+        }
+        return new R(r.code || ResponseCode.FAILED, r.data, r.msg)
     }
 
     static ok<T>(data: T) {

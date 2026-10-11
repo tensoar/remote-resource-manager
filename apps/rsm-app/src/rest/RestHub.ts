@@ -1,5 +1,5 @@
 import { AxiosWrapper } from "./AxiosWrapper";
-import {IAgent} from "@rsm/shared-all";
+import {IAgent, IHardwareGeneralInfo} from "@rsm/shared-all";
 
 export  class RestHub {
     private static readonly instance = AxiosWrapper.createInstance({
@@ -11,12 +11,11 @@ export  class RestHub {
     }
 
     static async getAgents() {
-        return this.instance.get<null, IAgent>("/api/manager/getAgents", null, {baseURL: RestHub.getBaseURL()})
+        return this.instance.get<null, IAgent[]>("/api/manager/getAgents", null, {baseURL: RestHub.getBaseURL()})
     }
 
     static async getAgentHardwareGeneralInfo(agentId: number) {
-        console.log()
-        return this.instance.get<null, any>("/agent/api/getHardwareGeneralInfo", null, {
+        return this.instance.get<null, IHardwareGeneralInfo>("/agent/api/getHardwareGeneralInfo", null, {
             headers: {
                 'rsm-agent-id': agentId
             },

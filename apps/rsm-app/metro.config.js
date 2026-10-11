@@ -1,11 +1,11 @@
 const { getDefaultConfig } = require("expo/metro-config");
 const { withUniwindConfig } = require("uniwind/metro");
+const path = require("path");
+const fs = require("fs");
 
 const config = getDefaultConfig(__dirname);
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
-  // 1. 严格限制条件：只有 Web 平台，且明确包含目标组件
-  // 2. 必须加上 !moduleName.includes('safe-fallback') 避免重定向后自身再次进入
   if (
       platform === 'web' &&
       moduleName.includes('InputAccessoryView') &&
@@ -19,8 +19,22 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
           platform
       );
     } catch (e) {
-      // 如果上述仍冲突，可以直接拦截并导向一个空文件
-      // 例如：return { type: 'empty' }; 某些 Metro 版本支持直接返回 empty
+    }
+  }
+
+  if (moduleName.startsWith('.') && moduleName.endsWith('.js')) {
+    const tsPath = moduleName.replace(/\.js$/, '.ts');
+    const tsxPath = moduleName.replace(/\.js$/, '.tsx');
+    const dir = path.dirname(context.originModulePath);
+
+    const tsFullPath = path.resolve(dir, tsPath);
+    const tsxFullPath = path.resolve(dir, tsxPath);
+
+    if (fs.existsSync(tsFullPath)) {
+      return context.resolveRequest(context, tsPath, platform);
+    }
+    if (fs.existsSync(tsxFullPath)) {
+      return context.resolveRequest(context, tsxPath, platform);
     }
   }
 

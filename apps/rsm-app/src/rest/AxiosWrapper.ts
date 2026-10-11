@@ -1,14 +1,15 @@
 import axios, {AxiosInstance, AxiosRequestConfig, AxiosResponse, HttpStatusCode} from "axios";
 import { MessageHub } from "@/util";
 import {ApiInfo} from "@/rest/types";
+import {R} from "@rsm/shared-all";
 
-type Body<T=any> = {
-    code: number,
-    msg: string,
-    data: T
-}
+// type Body<T=any> = {
+//     code: number,
+//     msg: string,
+//     data: T
+// }
 
-type ResponseBody<T = any> = Body<T>;
+// type ResponseBody<T = any> = Body<T>;
 
 const ApiSuccessCode = 1000;
 
@@ -49,7 +50,7 @@ class CustomizedAxiosInstance {
         return Math.floor(Math.floor(statusCode / 100)) !== 2 && statusCode !== HttpStatusCode.NotFound;
     }
 
-    private extraStatusCode(resp: AxiosResponse<ResponseBody>): number {
+    private extraStatusCode(resp: AxiosResponse<R<any>>): number {
         const respData = resp.data ;
         return resp.status ||  0;
     }
@@ -58,7 +59,7 @@ class CustomizedAxiosInstance {
         return statusCode === HttpStatusCode.Unauthorized || statusCode === HttpStatusCode.Forbidden;
     }
 
-    private extractData<R>(resp: AxiosResponse<ResponseBody<R>>): R | null {
+    private extractBody<D = any>(resp: AxiosResponse<R<D>>): R<D> | R<null> {
         const respData = resp.data;
         const statusCode = this.extraStatusCode(resp);
         if (this.isHttpStatusCodeError(statusCode)) {
@@ -69,50 +70,46 @@ class CustomizedAxiosInstance {
             if (respData) {
                 errText = respData.msg;
             }
-            MessageHub.emitNotifier('error', errText);
             if (this.needLogout(statusCode)) {
+                MessageHub.emitNotifier('error', errText);
                 MessageHub.emitAction('logout');
-                return null;
+                return R.fail("请重新登录");
             }
-            return null;
+            return R.fail(errText);
         }
         if (!respData) {
-            MessageHub.emitNotifier('error', "远程调用失败,无有效返回,请检查网络连接");
-            return null;
+            return R.fail("远程调用失败,无有效返回,请检查网络连接");
         }
-        if (respData.code !== ApiSuccessCode) {
+        if (respData.code !== ApiSuccessCode && this.needLogout(respData.code)) {
             MessageHub.emitNotifier('error', respData.msg);
-            if (this.needLogout(respData.code)) {
-                MessageHub.emitAction('logout');
-            }
-            return null;
+            MessageHub.emitAction('logout');
+            return R.fail("请重新登录");
         }
-        return respData.data;
+        return new R(respData.code, respData.data, respData.msg);
     }
 
-    async post<T, R>(url: string, data: T | null = null, config?: AxiosRequestConfig<R, T>): Promise<R | null> {
+    async post<P, T>(url: string, data: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
         try {
-            const resp = await this.instance.post<ResponseBody<R>>(url, data, config);
-            return this.extractData<R>(resp);
+            const resp = await this.instance.post<R<T>>(url, data, config);
+            return this.extractBody<T>(resp);
         } catch(e) {
             console.log(e);
-            MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
-            return null;
+            // MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
+            return R.fail("接口请求失败,请检查网络连接");
         }
     }
 
-    async put<T, R>(url: string, data: T | null = null, config?: AxiosRequestConfig<R, T>): Promise<R | null> {
+    async put<P, T>(url: string, data: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
         try {
-            const resp = await this.instance.put<ResponseBody<R>>(url, data, config);
-            return this.extractData<R>(resp);
+            const resp = await this.instance.put<R<T>>(url, data, config);
+            return this.extractBody<T>(resp);
         } catch(e) {
             console.log(e);
-            MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
-            return null;
+            return R.fail("接口请求失败,请检查网络连接");
         }
     }
 
-    async delete<T, R>(url: string, params: T | null = null, config?: AxiosRequestConfig<R, T>): Promise<R | null> {
+    async delete<P, T>(url: string, params: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
         try {
             let conf: AxiosRequestConfig = {}
             if (config) {
@@ -121,16 +118,15 @@ class CustomizedAxiosInstance {
             if (params) {
                 conf.params = params;
             }
-            const resp = await this.instance.delete<ResponseBody<R>>(url, conf);
-            return this.extractData<R>(resp);
+            const resp = await this.instance.delete<R<T>>(url, conf);
+            return this.extractBody<T>(resp);
         } catch(e) {
             console.log(e);
-            MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
-            return null;
+            return R.fail("接口请求失败,请检查网络连接");
         }
     }
 
-    async get<T, R>(url: string, params: T | null = null, config?: AxiosRequestConfig<R, T>): Promise<R | null> {
+    async get<P, T>(url: string, params: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
         try {
             let conf: AxiosRequestConfig = {}
             if (config) {
@@ -139,22 +135,21 @@ class CustomizedAxiosInstance {
             if (params) {
                 conf.params = params;
             }
-            const resp = await this.instance.get<ResponseBody<R>>(url, conf);
-            return this.extractData<R>(resp);
+            const resp = await this.instance.get<R<T>>(url, conf);
+            return this.extractBody<T>(resp);
         } catch(e) {
             console.log(e);
-            MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
-            return null;
+            return R.fail("接口请求失败,请检查网络连接");
         }
     }
 
-    async request<T, R>(apiInfo: ApiInfo, params: T | null = null, config?: AxiosRequestConfig<R, T>): Promise<R | null> {
+    async request<P, T>(apiInfo: ApiInfo, params: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
         switch (apiInfo.method) {
             case 'GET': return this.get(apiInfo.path, params, config);
             case 'POST': return this.post(apiInfo.path, params, config);
             case 'PUT': return this.put(apiInfo.path, params, config);
             case 'DELETE': return this.delete(apiInfo.path, params, config);
-            default: return null;
+            default: return R.fail("不支持的请求类型");
         }
     }
 }
