@@ -1,0 +1,262 @@
+/**
+ * 监控指标相关的共享类型定义。
+ * 供 agent（采集上报）、manager（存储聚合）、app（展示）三端共用。
+ */
+import type {
+    IHardwareGeneralInfo,
+    ICpuGeneralInfo,
+    IDiskGeneralInfo,
+    IMemGeneralInfo,
+    IOSGeneralInfo,
+} from "../entity/index.js";
+
+/** 采样频率（秒） */
+export type SampleIntervalSec = 2 | 3 | 5 | 10 | 15 | 30 | 60;
+
+/** 采样粒度类型 */
+export type SampleGranularity = 'second' | 'minute';
+
+/** 单个采样数据点 */
+export interface SamplePoint {
+    /** 采样时间戳（毫秒） */
+    ts: number;
+    /** 数值 */
+    value: number;
+}
+
+/** CPU 实时动态信息（补充 CPU 使用率） */
+export interface ICpuUsageInfo {
+    /** 整体 CPU 使用率（%） */
+    load: number;
+    /** 每个核心的使用率（%） */
+    loadPerCore: number[];
+    /** 用户态 / 系统态 / 空闲 / 中断占用（%） */
+    loadUser: number;
+    loadSystem: number;
+    loadIdle: number;
+    loadNice: number;
+    loadIrq: number;
+    /** 当前频率（MHz） */
+    currentSpeed: number;
+    /** 温度（℃） */
+    temperature: number;
+}
+
+/** 内存实时动态信息（补充使用率） */
+export interface IMemUsageInfo {
+    total: number;
+    used: number;
+    free: number;
+    available: number;
+    /** 使用率（%） */
+    usagePercent: number;
+    /** 活跃内存（真正被进程占用） */
+    active: number;
+    /** 缓存/缓冲内存（buffers + cached，可回收） */
+    buffcache: number;
+    /** 缓存内存 */
+    cached: number;
+    /** 缓冲区内存 */
+    buffers: number;
+    /** 可回收内存 */
+    reclaimable: number;
+    swapTotal: number;
+    swapUsed: number;
+    /** 交换分区使用率（%） */
+    swapUsagePercent: number;
+}
+
+/** 磁盘实时动态信息（补充使用率与读写速率） */
+export interface IDiskUsageInfo {
+    /** 文件系统挂载使用情况 */
+    fsSize: {
+        fs: string;
+        type: string;
+        mount: string;
+        size: number;
+        used: number;
+        available: number;
+        /** 使用率（%） */
+        use: number;
+    }[];
+    /** 磁盘整体 IO 速率（字节/秒） */
+    ioReadSec: number;
+    ioWriteSec: number;
+}
+
+/** 网络实时动态信息（补充收发速率） */
+export interface INetworkUsageInfo {
+    iface: string;
+    operstate: string;
+    /** 接收速率（字节/秒） */
+    rxSec: number;
+    /** 发送速率（字节/秒） */
+    txSec: number;
+    /** 累计接收（字节） */
+    rxBytes: number;
+    /** 累计发送（字节） */
+    txBytes: number;
+}
+
+/** Docker 服务信息 */
+export interface IDockerServiceInfo {
+    /** 是否启用 docker 监控 */
+    enabled: boolean;
+    /** 是否已安装 docker */
+    installed: boolean;
+    /** 连接方式：socket / http */
+    connectionType: 'socket' | 'http';
+    /** 连接地址（socket 路径或 http url） */
+    endpoint: string;
+    /** 是否连接成功 */
+    connected: boolean;
+    /** 失败原因（连接失败时） */
+    error?: string;
+    /** 概览统计 */
+    stats: {
+        containers: number;
+        containersRunning: number;
+        containersPaused: number;
+        containersStopped: number;
+        images: number;
+        /** docker 版本 */
+        version: string;
+    };
+}
+
+/** 单个容器信息 */
+export interface IDockerContainerInfo {
+    id: string;
+    name: string;
+    image: string;
+    /** 状态：running / paused / stopped 等 */
+    state: string;
+    status: string;
+    /** 创建时间 */
+    created: number;
+    /** 端口映射 */
+    ports: { privatePort: number; publicPort?: number; type: string }[];
+    /** 资源使用（实时） */
+    usage?: {
+        cpuPercent: number;
+        memUsage: number;
+        memLimit: number;
+        memPercent: number;
+        netRx: number;
+        netTx: number;
+        blockRead: number;
+        blockWrite: number;
+        pids: number;
+    };
+}
+
+/** 一次完整采集的监控快照（agent 上报给 manager 的载荷） */
+export interface IMonitorSnapshot {
+    agentId?: number;
+    ts: number;
+    cpu: ICpuUsageInfo;
+    mem: IMemUsageInfo;
+    disk: IDiskUsageInfo;
+    network: INetworkUsageInfo[];
+    docker?: IDockerServiceInfo;
+    containers?: IDockerContainerInfo[];
+}
+
+/** 静态硬件信息（变化极小，agent 上送时附带） */
+export interface IStaticInfo {
+    os: IOSGeneralInfo;
+    cpu: ICpuGeneralInfo;
+    mem: IMemGeneralInfo[];
+    disk: IDiskGeneralInfo;
+    hardware: IHardwareGeneralInfo;
+}
+
+/** agent 主动上送给 manager 的完整载荷 */
+export interface IAgentReport {
+    /** agent 标识（对应 manager 中 Agent.publicKey） */
+    agentKey: string;
+    snapshot: IMonitorSnapshot;
+    staticInfo: IStaticInfo;
+}
+
+/** manager 缓存的最新快照（前端实时展示用） */
+export interface ILatestSnapshot {
+    agentId: number;
+    /** 快照时间戳（毫秒） */
+    ts: number;
+    /** 是否已过期（超过有效时间） */
+    stale: boolean;
+    snapshot: IMonitorSnapshot;
+    staticInfo: IStaticInfo;
+}
+
+/** 历史监控数据查询参数 */
+export interface IHistoryQuery {
+    agentId: number;
+    /** 指标类别 */
+    metric: MetricType;
+    /** 起始时间戳（毫秒） */
+    start: number;
+    /** 结束时间戳（毫秒） */
+    end: number;
+}
+
+/** 指标类别 */
+export type MetricType =
+    | 'cpu'
+    | 'mem'
+    | 'disk'
+    | 'net'
+    | 'docker';
+
+/** 历史查询结果 */
+export interface IHistoryResult {
+    metric: MetricType;
+    /** 采样粒度 */
+    granularity: SampleGranularity;
+    /** 采样间隔（毫秒） */
+    intervalMs: number;
+    /** 数据序列（每个指标可能有多条曲线，如每个核心、每个网卡） */
+    series: {
+        /** 曲线名称（如 "eth0"、"core0"、"整体"） */
+        name: string;
+        points: SamplePoint[];
+    }[];
+}
+
+/** 文件系统条目 */
+export interface IFileEntry {
+    name: string;
+    path: string;
+    /** 是否为目录 */
+    isDirectory: boolean;
+    /** 文件大小（字节） */
+    size: number;
+    /** 修改时间戳（毫秒） */
+    modified: number;
+}
+
+/** 文件列表结果 */
+export interface IFileListResult {
+    /** 当前目录 */
+    path: string;
+    /** 父目录 */
+    parent: string | null;
+    entries: IFileEntry[];
+}
+
+/** 文件操作请求参数 */
+export interface IFileOperationRequest {
+    /** 操作类型 */
+    op: 'delete' | 'move' | 'copy' | 'mkdir';
+    /** 源路径 */
+    source: string;
+    /** 目标路径（move/copy 时） */
+    target?: string;
+}
+
+/** 文件操作结果 */
+export interface IFileOperationResult {
+    success: boolean;
+    message: string;
+}

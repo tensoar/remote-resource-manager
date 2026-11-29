@@ -3,7 +3,7 @@ app:
   webDAV:
     username: agent
     password: agent
-  publicKey: 'key'
+  publicKey: 'agent-001'
   locations:
     - path: '~/Pictures'
       alias: Pictures
@@ -16,5 +16,11 @@ app:
 
 manager:
   host: localhost
-  port: 56001
+  port: 16000
   useHttps: false
+  reportIntervalSec: 3
+
+docker:
+  enabled: false
+  connectionType: socket
+  endpoint: /var/run/docker.sock

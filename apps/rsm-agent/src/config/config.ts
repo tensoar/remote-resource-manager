@@ -66,10 +66,25 @@ class ManagerConf {
     @IsInt({message: "Manager port must be Integer"})
     @Min(1024, {message: "Manager port must greater than 1024"})
     @Max(65535, {message: "Manager port must less than 65535"})
-    port: number = 16700;
+    port: number = 16000;
 
     @IsBoolean({message: "Use https flag must be boolean"})
     useHttps: boolean = false;
+
+    @IsInt({message: "Report interval must be Integer"})
+    @Min(1, {message: "Report interval must greater than 0"})
+    reportIntervalSec: number = 3;
+}
+
+class DockerConf {
+    @IsBoolean({message: "Docker enabled flag must be boolean"})
+    enabled: boolean = false;
+
+    @IsNotEmpty({message: "Docker connection type cannot be empty"})
+    connectionType: string = "socket";
+
+    @IsNotEmpty({message: "Docker endpoint cannot be empty"})
+    endpoint: string = "/var/run/docker.sock";
 }
 
 class Configuration  {
@@ -80,6 +95,10 @@ class Configuration  {
     @ValidateNested()
     @Type(() => ManagerConf)
     manager: ManagerConf = new ManagerConf();
+
+    @ValidateNested()
+    @Type(() => DockerConf)
+    docker: DockerConf = new DockerConf();
 }
 
 function plainConsoleValidationErrors(errors: ValidationError[] | undefined) {

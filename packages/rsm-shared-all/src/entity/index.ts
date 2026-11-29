@@ -9,6 +9,12 @@ export interface IAgent {
     publicKey: string;
     disabled: boolean;
     createTime: number;
+    /** 是否启用 docker 监控 */
+    dockerEnabled?: boolean;
+    /** docker 连接地址（socket 路径或 http url） */
+    dockerEndpoint?: string;
+    /** docker 连接方式 */
+    dockerConnectionType?: 'socket' | 'http';
 }
 
 export interface IUser {
@@ -35,6 +41,13 @@ export interface IHardwareGeneralInfo {
         releaseDate: string;
         revision: string;
         serial?: string;
+    },
+    baseboard: {
+        manufacturer: string;
+        model: string;
+        version: string;
+        serial: string;
+        assetTag?: string;
     }
 }
 

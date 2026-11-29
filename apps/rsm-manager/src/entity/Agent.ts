@@ -27,6 +27,15 @@ export class Agent implements IAgent{
     @Column({type: 'boolean'})
     disabled: boolean = false;
 
+    @Column({type: 'boolean', name: 'docker_enabled', nullable: true})
+    dockerEnabled?: boolean = false;
+
+    @Column({type: 'text', name: 'docker_endpoint', nullable: true})
+    dockerEndpoint?: string = '';
+
+    @Column({type: 'text', name: 'docker_connection_type', nullable: true})
+    dockerConnectionType?: 'socket' | 'http' = 'socket';
+
     @Column({type: 'bigint', name: 'create_time'})
     createTime: number = Date.now();
 

@@ -9,8 +9,19 @@ import { LoggingMiddleware } from "@rsm/shared-backend";
 async function bootstrap() {
     const app = await NestFactory.create(AppModule);
 
-    // use webdav
-    const webdavServer = new webdav.WebDAVServer();
+    // 启用 WebDAV，并配置 HTTP Basic 鉴权
+    const userManager = new webdav.SimpleUserManager();
+    const username = config.app.webDAV.username;
+    const password = config.app.webDAV.password;
+    userManager.addUser(username, password, true);
+
+    const httpAuthentication = new webdav.HTTPBasicAuthentication(userManager, 'RSM-Agent-WebDAV');
+
+    const webdavServer = new webdav.WebDAVServer({
+        httpAuthentication,
+        requireAuthentification: true,
+    });
+
     for (const location of config.app.locations) {
         Logger.log(`Mount webDAV path: ${location.path} to /${location.alias}`);
         const status = webdavServer.setFileSystemSync(`/${location.alias.trim()}`, new webdav.PhysicalFileSystem(location.path.trim()));

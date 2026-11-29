@@ -33,6 +33,15 @@ export class AppConf {
 
     @IsNotEmpty({message: "data dir cannot be empty"})
     dataDir: string = "";
+
+    @IsInt({message: "collect interval must be Integer"})
+    collectIntervalSec: number = 3;
+
+    @IsInt({message: "second-level retention must be Integer"})
+    secondRetentionDays: number = 1;
+
+    @IsInt({message: "minute-level retention must be Integer"})
+    minuteRetentionDays: number = 7;
 }
 class Configuration {
     @ValidateNested()
