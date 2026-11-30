@@ -18,7 +18,7 @@ manager:
   host: localhost
   port: 16000
   useHttps: false
-  reportIntervalSec: 3
+  reportIntervalSec: 2
 
 docker:
   enabled: false

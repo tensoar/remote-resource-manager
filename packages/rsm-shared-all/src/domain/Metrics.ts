@@ -7,14 +7,16 @@ import type {
     ICpuGeneralInfo,
     IDiskGeneralInfo,
     IMemGeneralInfo,
+    INetworkGeneralInfo,
+    IGpuDynamicInfo,
     IOSGeneralInfo,
 } from "../entity/index.js";
 
 /** 采样频率（秒） */
 export type SampleIntervalSec = 2 | 3 | 5 | 10 | 15 | 30 | 60;
 
-/** 采样粒度类型 */
-export type SampleGranularity = 'second' | 'minute';
+/** 采样粒度类型：second=2 秒级原始采样 / minute=1 分钟聚合 / threeMinute=3 分钟聚合 */
+export type SampleGranularity = 'second' | 'minute' | 'threeMinute';
 
 /** 单个采样数据点 */
 export interface SamplePoint {
@@ -169,7 +171,50 @@ export interface IStaticInfo {
     mem: IMemGeneralInfo[];
     disk: IDiskGeneralInfo;
     hardware: IHardwareGeneralInfo;
+    /** 网络接口静态信息（可选，旧版 agent 不上送该字段） */
+    network?: INetworkGeneralInfo[];
+    /** 显卡信息（可选，旧版 agent 不上送该字段） */
+    gpus?: IGpuDynamicInfo[];
 }
+
+/**
+ * 历史曲线系列名称契约。
+ * manager 的 queryHistory 输出与 app 的实时点拼接共用同一套名称，
+ * 避免两端各自写死中文名导致曲线对不上。
+ */
+export const SeriesName = {
+    cpu: {
+        load: '整体使用率',
+        user: '用户态',
+        system: '系统态',
+        idle: '空闲',
+        nice: 'Nice',
+        irq: '中断',
+        temperature: '温度',
+        core: (i: number) => `核心${i}`,
+    },
+    mem: {
+        usagePercent: '内存使用率',
+        swapPercent: '交换分区使用率',
+        active: '活跃',
+        buffcache: '缓存',
+        available: '可用',
+        swapUsed: 'Swap 使用',
+    },
+    disk: {
+        fs: (mount: string) => `磁盘 ${mount}`,
+        readRate: '读速率(MB/s)',
+        writeRate: '写速率(MB/s)',
+    },
+    net: {
+        rx: (iface: string) => `${iface} 接收`,
+        tx: (iface: string) => `${iface} 发送`,
+    },
+    docker: {
+        containers: '容器总数',
+        running: '运行中',
+    },
+} as const;
 
 /** agent 主动上送给 manager 的完整载荷 */
 export interface IAgentReport {

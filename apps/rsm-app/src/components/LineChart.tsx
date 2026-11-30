@@ -24,6 +24,8 @@ interface LineChartProps {
 const PAD = {l: 36, r: 12, t: 12, b: 20};
 /** tooltip 最多展示的系列数 */
 const TOOLTIP_MAX_ITEMS = 10;
+/** 一天的毫秒数，超过该跨度 X 轴/tooltip 显示日期 */
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 轻量 SVG 折线图组件，基于 react-native-svg，双端（web/app）通用。
@@ -32,6 +34,7 @@ const TOOLTIP_MAX_ITEMS = 10;
 export default function LineChart({series, height = 200, showLegend = true, fillArea = true, unit = ''}: LineChartProps) {
     const [boxWidth, setBoxWidth] = useState(0);
     const [activeIdx, setActiveIdx] = useState<number | null>(null);
+    const [tipH, setTipH] = useState(0);
     const wrapRef = useRef<View>(null);
     const originX = useRef(0);
 
@@ -71,6 +74,10 @@ export default function LineChart({series, height = 200, showLegend = true, fill
 
     const tsToX = (ts: number) => PAD.l + ((ts - minTs) / (maxTs - minTs || 1)) * innerW;
     const valToY = (v: number) => PAD.t + (1 - (v - yMin) / (yMax - yMin || 1)) * innerH;
+
+    // 跨度超过 1 天时时间刻度带上日期，否则只显示时分秒
+    const spanMs = maxTs - minTs;
+    const formatTick = (ts: number) => (spanMs > DAY_MS ? formatDateTimeShort(ts) : formatTime(ts));
 
     // ===== 路径 =====
     const {paths, areas, latest} = useMemo(() => {
@@ -158,7 +165,12 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     const restCount = sortedItems.length - shownItems.length;
 
     const activeX = activeTs != null ? tsToX(activeTs) : 0;
-    const tooltipLeft = Math.max(2, Math.min(W - 150, activeX + 10));
+    const tooltipLeft = Math.max(2, Math.min(W - 175, activeX + 10));
+    // 浮层过高时（如每核心使用率图例很多）向上翻转，尽量完整落在图表高度内；
+    // 仍超出时允许溢出到卡片外（容器 overflow visible + 卡片 hover 抬层），不再被裁剪
+    const tipTop = tipH > 0 && PAD.t + tipH > height - 2
+        ? Math.max(2, height - tipH - 4)
+        : PAD.t;
 
     // web 端鼠标跟随（react-native-web 会透传 onMouseMove / onMouseLeave）
     const webMouseProps = {
@@ -167,7 +179,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     } as any;
 
     return (
-        <View style={{width: '100%'}}>
+        <View style={{width: '100%', overflow: 'visible'}}>
             {showLegend && (
                 <LegendRow series={series} latest={latest} unit={unit} />
             )}
@@ -175,7 +187,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
             <View
                 ref={wrapRef}
                 onLayout={handleLayout}
-                style={{width: '100%', height}}
+                style={{width: '100%', height, overflow: 'visible'}}
                 {...webMouseProps}
             >
                 <Svg width="100%" height={height} viewBox={`0 0 ${W} ${height}`}>
@@ -215,17 +227,17 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                         <Path key={`line-${p.name}`} d={p.d} fill="none" stroke={p.color} strokeWidth={1.8} strokeLinejoin="round" strokeLinecap="round" />
                     ))}
 
-                    {/* X 轴时间刻度 */}
+                    {/* X 轴时间刻度（跨度超过 1 天自动带日期） */}
                     {xTicks.map((t, i) => (
                         <SvgText
                             key={`xt-${i}`}
                             x={tsToX(t.ts)}
                             y={height - 5}
-                            fontSize={10}
+                            fontSize={11}
                             fill="#8b93a1"
                             textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
                         >
-                            {t.text}
+                            {formatTick(t.ts)}
                         </SvgText>
                     ))}
 
@@ -253,36 +265,39 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                 {activeTs != null && shownItems.length > 0 && (
                     <View
                         pointerEvents="none"
+                        onLayout={e => setTipH(e.nativeEvent.layout.height)}
                         style={{
                             position: 'absolute',
                             left: tooltipLeft,
-                            top: PAD.t,
-                            minWidth: 118,
-                            maxWidth: 170,
+                            top: tipTop,
+                            minWidth: 140,
+                            maxWidth: 210,
                             backgroundColor: '#ffffff',
                             borderRadius: 8,
                             borderWidth: 1,
                             borderColor: '#e5e7eb',
-                            paddingHorizontal: 8,
-                            paddingVertical: 6,
+                            paddingHorizontal: 10,
+                            paddingVertical: 8,
                             shadowColor: '#0f172a',
                             shadowOpacity: 0.12,
                             shadowRadius: 8,
                             shadowOffset: {width: 0, height: 3},
+                            zIndex: 30,
+                            elevation: 30,
                         }}
                     >
-                        <Text className="text-[10px] text-gray-400 mb-1">{formatTime(activeTs)}</Text>
+                        <Text className="text-[12px] text-gray-400 mb-1.5">{formatTick(activeTs)}</Text>
                         {shownItems.map(it => (
-                            <View key={`tt-${it.name}`} className="flex-row items-center justify-between" style={{paddingVertical: 1}}>
-                                <View className="flex-row items-center" style={{flex: 1, marginRight: 6}}>
-                                    <View style={{width: 6, height: 6, borderRadius: 3, backgroundColor: it.color, marginRight: 4}} />
-                                    <Text className="text-[10px] text-gray-500" numberOfLines={1}>{it.name}</Text>
+                            <View key={`tt-${it.name}`} className="flex-row items-center justify-between" style={{paddingVertical: 2}}>
+                                <View className="flex-row items-center" style={{flex: 1, marginRight: 8}}>
+                                    <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: it.color, marginRight: 5}} />
+                                    <Text className="text-[12px] text-gray-500" numberOfLines={1}>{it.name}</Text>
                                 </View>
-                                <Text className="text-[10px] font-medium text-gray-800">{fmtVal(it.value)}{unit}</Text>
+                                <Text className="text-[12px] font-medium text-gray-800">{fmtVal(it.value)}{unit}</Text>
                             </View>
                         ))}
                         {restCount > 0 && (
-                            <Text className="text-[9px] text-gray-400 mt-0.5">其余 {restCount} 项</Text>
+                            <Text className="text-[11px] text-gray-400 mt-1">其余 {restCount} 项</Text>
                         )}
                     </View>
                 )}
@@ -316,14 +331,14 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
     };
 
     return (
-        <View className="flex-row items-center" style={{marginBottom: 2}}>
+        <View className="flex-row items-center" style={{marginBottom: 4}}>
             <Pressable
                 onPress={() => scrollBy(-160)}
                 disabled={!canLeft}
                 className="items-center justify-center"
-                style={{width: 20, height: 18, opacity: canLeft ? 1 : 0.25}}
+                style={{width: 24, height: 22, opacity: canLeft ? 1 : 0.25}}
             >
-                <ChevronLeft size={13} color="#6b7280" />
+                <ChevronLeft size={15} color="#6b7280" />
             </Pressable>
 
             <ScrollView
@@ -336,11 +351,11 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
                 style={{flex: 1}}
                 contentContainerStyle={{alignItems: 'center'}}
             >
-                <View className="flex-row items-center" style={{gap: 10, paddingHorizontal: 2}}>
+                <View className="flex-row items-center" style={{gap: 12, paddingHorizontal: 2}}>
                     {series.map(s => (
-                        <View key={s.name} className="flex-row items-center" style={{height: 18}}>
-                            <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: s.color, marginRight: 4}} />
-                            <Text className="text-[10px] text-gray-600">
+                        <View key={s.name} className="flex-row items-center" style={{height: 22}}>
+                            <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: s.color, marginRight: 5}} />
+                            <Text className="text-[12px] text-gray-600">
                                 {s.name}{latest[s.name] !== undefined ? ` ${fmtVal(latest[s.name])}${unit}` : ''}
                             </Text>
                         </View>
@@ -352,9 +367,9 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
                 onPress={() => scrollBy(160)}
                 disabled={!canRight}
                 className="items-center justify-center"
-                style={{width: 20, height: 18, opacity: canRight ? 1 : 0.25}}
+                style={{width: 24, height: 22, opacity: canRight ? 1 : 0.25}}
             >
-                <ChevronRight size={13} color="#6b7280" />
+                <ChevronRight size={15} color="#6b7280" />
             </Pressable>
         </View>
     );
@@ -387,9 +402,19 @@ function niceScale(min: number, max: number, count: number): {min: number; max: 
     return {min: niceMin, max: niceMax, ticks};
 }
 
+function pad2(n: number): string {
+    return String(n).padStart(2, '0');
+}
+
 function formatTime(ts: number): string {
     const d = new Date(ts);
-    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/** 跨天窗口使用的短日期时间格式：MM-DD HH:MM */
+function formatDateTimeShort(ts: number): string {
+    const d = new Date(ts);
+    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** 将点序列转为平滑曲线 path（Catmull-Rom 转贝塞尔） */

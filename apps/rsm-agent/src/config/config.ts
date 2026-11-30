@@ -73,7 +73,7 @@ class ManagerConf {
 
     @IsInt({message: "Report interval must be Integer"})
     @Min(1, {message: "Report interval must greater than 0"})
-    reportIntervalSec: number = 3;
+    reportIntervalSec: number = 2;
 }
 
 class DockerConf {

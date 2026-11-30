@@ -1,36 +1,33 @@
-import React, {useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {Pressable, ScrollView, useWindowDimensions, View} from "react-native";
+import React, {useEffect, useRef, useState} from "react";
+import {Animated, Pressable, ScrollView, useWindowDimensions, View} from "react-native";
 import {Card, Separator, Typography} from "heroui-native";
-import {RestHub} from "@/rest";
 import {
     IDockerContainerInfo, IDockerServiceInfo, IDiskUsageInfo, IMemUsageInfo,
-    ILatestSnapshot, INetworkUsageInfo, IStaticInfo, SampleIntervalSec,
-    ICpuUsageInfo,
+    INetworkUsageInfo, IStaticInfo,
+    ICpuUsageInfo, IHistoryResult, SeriesName,
 } from "@rsm/shared-all";
 import LineChart, {ChartSeries} from "@/components/LineChart";
+import {useMonitorHistory, WINDOW_OPTIONS} from "@/hooks/useMonitorHistory";
 import {
     Activity, Box, Calendar, CircuitBoard, Container, Cpu, Factory, FileText,
     Gauge, HardDrive, Info, Layers, Link, MemoryStick, Microchip, Monitor,
     Network, Pause, Play, Server, Square, Tag, Terminal, Thermometer,
 } from "lucide-react-native";
 
-const REFRESH_OPTIONS: {label: string; sec: SampleIntervalSec}[] = [
-    {label: '2s', sec: 2},
-    {label: '3s', sec: 3},
-    {label: '5s', sec: 5},
-    {label: '10s', sec: 10},
-    {label: '15s', sec: 15},
-    {label: '30s', sec: 30},
-    {label: '1min', sec: 60},
-];
-
-const MAX_POINTS = 120;
-
 const PALETTE = ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#14b8a6', '#6366f1', '#d946ef'];
 
 type TabKey = 'basic' | 'core' | 'io' | 'docker';
 
+/** 负载分解系列（与 manager SeriesName 契约一致） */
+const CPU_BREAKDOWN_NAMES: string[] = [
+    SeriesName.cpu.user, SeriesName.cpu.system, SeriesName.cpu.idle,
+    SeriesName.cpu.nice, SeriesName.cpu.irq,
+];
+/** 内存容量系列（MB） */
+const MEM_OCCUPY_NAMES: string[] = [SeriesName.mem.active, SeriesName.mem.buffcache, SeriesName.mem.available];
+
 function fmtBytes(bytes: number): string {
+    if (!bytes || !Number.isFinite(bytes)) return '-';
     if (bytes >= 1024 * 1024 * 1024) return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GB';
     if (bytes >= 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MB';
     if (bytes >= 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -43,10 +40,14 @@ function fmtRate(bytesPerSec: number): string {
     return bytesPerSec.toFixed(0) + ' B/s';
 }
 
-interface CpuSample { ts: number; load: number; loadUser: number; loadSystem: number; loadIdle: number; loadNice: number; loadIrq: number; loadPerCore: number[]; }
-interface MemSample { ts: number; usagePercent: number; used: number; buffcache: number; available: number; swapUsed: number; active: number; }
-interface NetSample { ts: number; rx: number; tx: number; }
-interface DiskSample { ts: number; read: number; write: number; }
+/** 空值统一占位，避免卡片出现 undefined / null 字样 */
+function txt(v: unknown): string {
+    return v === undefined || v === null || v === '' ? '-' : String(v);
+}
+
+function yesNo(v: boolean | null | undefined): string {
+    return v == null ? '-' : v ? '是' : '否';
+}
 
 interface Props {
     agentId: number;
@@ -56,57 +57,9 @@ export default function MonitorPanel({agentId}: Props) {
     const {width} = useWindowDimensions();
     const twoColumn = width >= 900;
 
-    const [refreshSec, setRefreshSec] = useState<SampleIntervalSec>(3);
-    const [latest, setLatest] = useState<ILatestSnapshot | null>(null);
+    const [windowMs, setWindowMs] = useState<number>(WINDOW_OPTIONS[0].ms);
     const [tab, setTab] = useState<TabKey>('core');
-
-    const [cpuHistory, setCpuHistory] = useState<CpuSample[]>([]);
-    const [memHistory, setMemHistory] = useState<MemSample[]>([]);
-    const [netHistory, setNetHistory] = useState<Record<string, NetSample[]>>({});
-    const [diskHistory, setDiskHistory] = useState<DiskSample[]>([]);
-
-    const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-    const accumulate = useCallback((snap: NonNullable<ILatestSnapshot['snapshot']>) => {
-        const ts = snap.ts;
-        setCpuHistory(prev => [...prev.slice(-(MAX_POINTS - 1)), {
-            ts, load: snap.cpu.load, loadUser: snap.cpu.loadUser, loadSystem: snap.cpu.loadSystem,
-            loadIdle: snap.cpu.loadIdle, loadNice: snap.cpu.loadNice, loadIrq: snap.cpu.loadIrq,
-            loadPerCore: snap.cpu.loadPerCore,
-        }]);
-        setMemHistory(prev => [...prev.slice(-(MAX_POINTS - 1)), {
-            ts, usagePercent: snap.mem.usagePercent, used: snap.mem.used, buffcache: snap.mem.buffcache,
-            available: snap.mem.available, swapUsed: snap.mem.swapUsed, active: snap.mem.active,
-        }]);
-        setDiskHistory(prev => [...prev.slice(-(MAX_POINTS - 1)), {ts, read: snap.disk.ioReadSec, write: snap.disk.ioWriteSec}]);
-        setNetHistory(prev => {
-            const next: Record<string, NetSample[]> = {...prev};
-            for (const s of snap.network) {
-                // 仅跳过明确断开的网卡（Windows 上 operstate 常为 unknown，不应误过滤）
-                if (s.operstate === 'down' || s.operstate === 'notpresent') continue;
-                const arr = next[s.iface] ?? [];
-                next[s.iface] = [...arr.slice(-(MAX_POINTS - 1)), {ts, rx: s.rxSec, tx: s.txSec}];
-            }
-            return next;
-        });
-    }, []);
-
-    const load = useCallback(async () => {
-        const res = await RestHub.getLatestSnapshot(agentId);
-        if (res.isOk() && res.data) {
-            setLatest(res.data);
-            if (res.data.snapshot) accumulate(res.data.snapshot);
-        }
-    }, [agentId, accumulate]);
-
-    useEffect(() => {
-        load();
-        if (timerRef.current) clearInterval(timerRef.current);
-        timerRef.current = setInterval(load, refreshSec * 1000);
-        return () => {
-            if (timerRef.current) clearInterval(timerRef.current);
-        };
-    }, [agentId, refreshSec, load]);
+    const {latest, histories, loadingHistory} = useMonitorHistory(agentId, windowMs);
 
     const snapshot = latest?.snapshot;
     const staticInfo = latest?.staticInfo;
@@ -116,16 +69,23 @@ export default function MonitorPanel({agentId}: Props) {
             {/* 概览指标卡 */}
             {snapshot && <OverviewCards cpu={snapshot.cpu} mem={snapshot.mem} net={snapshot.network} docker={snapshot.docker} />}
 
-            {/* 页签 + 刷新频率（同一行，融合排布） */}
-            <View className="flex flex-row items-center justify-between flex-wrap gap-2 mt-4 mb-1">
-                <TabBar tab={tab} onChange={setTab} />
-                <View className="flex flex-row items-center gap-2">
+            {/* beszel 风格全宽滑块页签 */}
+            <View className="mt-4 mb-1">
+                <SlidingTabBar tab={tab} onChange={setTab} />
+            </View>
+
+            {/* 时间窗口仅在含曲线的标签展示；基础标签为纯静态信息，不需要窗口 */}
+            {tab !== 'basic' && (
+                <View className="flex flex-row items-center justify-end gap-2 mb-1">
                     {latest?.stale && (
                         <Typography className="text-[11px] text-amber-500">数据可能已过期</Typography>
                     )}
-                    <RefreshSegmented value={refreshSec} onChange={setRefreshSec} />
+                    {loadingHistory && (
+                        <Typography className="text-[11px] text-gray-400">历史加载中…</Typography>
+                    )}
+                    <WindowSegmented value={windowMs} onChange={setWindowMs} />
                 </View>
-            </View>
+            )}
 
             {/* 标签内容 */}
             {tab === 'basic' && <BasicTab staticInfo={staticInfo} twoColumn={twoColumn} />}
@@ -133,14 +93,14 @@ export default function MonitorPanel({agentId}: Props) {
                 <CoreTab
                     cpu={snapshot?.cpu} mem={snapshot?.mem}
                     staticInfo={staticInfo}
-                    cpuHistory={cpuHistory} memHistory={memHistory}
+                    cpuHistory={histories.cpu} memHistory={histories.mem}
                     twoColumn={twoColumn}
                 />
             )}
             {tab === 'io' && (
                 <IoTab
                     disk={snapshot?.disk} net={snapshot?.network} staticInfo={staticInfo}
-                    diskHistory={diskHistory} netHistory={netHistory}
+                    diskHistory={histories.disk} netHistory={histories.net}
                     twoColumn={twoColumn}
                 />
             )}
@@ -149,18 +109,23 @@ export default function MonitorPanel({agentId}: Props) {
     );
 }
 
-// ===================== 刷新频率（紧凑分段控件） =====================
-function RefreshSegmented({value, onChange}: {value: SampleIntervalSec; onChange: (v: SampleIntervalSec) => void}) {
+// ===================== 时间窗口分段控件（beszel 风格固定窗口） =====================
+function WindowSegmented({value, onChange}: {value: number; onChange: (ms: number) => void}) {
     return (
-        <View className="flex flex-row items-center gap-0.5 bg-gray-100 rounded-lg px-1 py-0.5">
-            {REFRESH_OPTIONS.map(opt => {
-                const active = value === opt.sec;
+        // 确定宽度 + 百分比上限，8 个选项等宽自适应全部直接可见，窄屏按 92% 收缩，绝不撑出页面
+        <View
+            className="bg-gray-100 rounded-lg px-1 py-0.5 flex-row items-center"
+            style={{width: 360, maxWidth: '92%'}}
+        >
+            {WINDOW_OPTIONS.map(opt => {
+                const active = value === opt.ms;
                 return (
                     <Pressable
-                        key={opt.sec}
-                        onPress={() => onChange(opt.sec)}
-                        className={`px-2 py-1 rounded-md ${active ? 'bg-white' : ''}`}
-                        style={active ? {shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: {width: 0, height: 1}} : undefined}
+                        key={opt.ms}
+                        onPress={() => onChange(opt.ms)}
+                        className={`py-1 rounded-md ${active ? 'bg-white' : ''}`}
+                        style={{flex: 1, minWidth: 0, alignItems: 'center',
+                            ...(active ? {shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: {width: 0, height: 1}} : {})}}
                     >
                         <Typography className={`text-[11px] ${active ? 'text-blue-600 font-semibold' : 'text-gray-500'}`}>
                             {opt.label}
@@ -191,32 +156,77 @@ function MetricCard({icon, title, main, sub, color}: {icon: React.ReactNode; tit
         <Card className="flex-1 min-w-[140px] gap-0.5 p-3" style={{borderRadius: 12}}>
             <View className="flex flex-row items-center gap-1.5">
                 <View style={{backgroundColor: color + '18', borderRadius: 6, padding: 4}}>{icon}</View>
-                <Typography className="text-[12px] font-medium text-gray-500">{title}</Typography>
+                <Typography className="text-[12px] font-medium text-gray-400">{title}</Typography>
             </View>
-            <Typography className="text-lg font-bold text-gray-900">{main}</Typography>
+            <Typography className="text-lg font-bold text-gray-700">{main}</Typography>
             <Typography className="text-[10px] text-gray-400">{sub}</Typography>
         </Card>
     );
 }
 
-// ===================== 页签栏（下划线风格） =====================
-function TabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => void}) {
-    const tabs: {key: TabKey; label: string}[] = [
-        {key: 'basic', label: '基础'},
-        {key: 'core', label: '核心'},
-        {key: 'io', label: 'I/O'},
-        {key: 'docker', label: 'Docker'},
-    ];
+// ===================== 全宽滑块页签（beszel 风格） =====================
+const TABS: {key: TabKey; label: string}[] = [
+    {key: 'basic', label: '基础'},
+    {key: 'core', label: '核心'},
+    {key: 'io', label: 'I/O'},
+    {key: 'docker', label: 'Docker'},
+];
+const TAB_BAR_PAD = 4;
+
+function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => void}) {
+    const [barWidth, setBarWidth] = useState(0);
+    const slide = useRef(new Animated.Value(0)).current;
+    const activeIdx = Math.max(0, TABS.findIndex(t => t.key === tab));
+    const tabWidth = barWidth > 0 ? (barWidth - TAB_BAR_PAD * 2) / TABS.length : 0;
+
+    useEffect(() => {
+        Animated.spring(slide, {
+            toValue: activeIdx,
+            useNativeDriver: true,
+            friction: 26,
+            tension: 220,
+        }).start();
+    }, [activeIdx, slide]);
+
     return (
-        <View className="flex flex-row items-center gap-5">
-            {tabs.map(t => {
+        <View
+            onLayout={e => setBarWidth(e.nativeEvent.layout.width)}
+            style={{
+                width: '100%',
+                height: 42,
+                backgroundColor: '#f1f3f5',
+                borderRadius: 12,
+                padding: TAB_BAR_PAD,
+                flexDirection: 'row',
+                position: 'relative',
+            }}
+        >
+            {/* 滑动白色滑块，覆盖整个内容区宽度，按页签等宽平移 */}
+            {tabWidth > 0 && (
+                <Animated.View
+                    style={{
+                        position: 'absolute',
+                        top: TAB_BAR_PAD,
+                        bottom: TAB_BAR_PAD,
+                        left: TAB_BAR_PAD,
+                        width: tabWidth,
+                        borderRadius: 9,
+                        backgroundColor: '#ffffff',
+                        transform: [{translateX: Animated.multiply(slide, tabWidth)}],
+                        shadowColor: '#000',
+                        shadowOpacity: 0.08,
+                        shadowRadius: 4,
+                        shadowOffset: {width: 0, height: 2},
+                    }}
+                />
+            )}
+            {TABS.map(t => {
                 const active = tab === t.key;
                 return (
                     <Pressable
                         key={t.key}
                         onPress={() => onChange(t.key)}
-                        className="flex-row items-center pb-1.5"
-                        style={{borderBottomWidth: 2, borderBottomColor: active ? '#2563eb' : 'transparent'}}
+                        style={{flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 1}}
                     >
                         <Typography className={`text-[13px] ${active ? 'text-blue-600 font-semibold' : 'text-gray-500'}`}>
                             {t.label}
@@ -233,81 +243,121 @@ function BasicTab({staticInfo, twoColumn}: {staticInfo?: IStaticInfo; twoColumn:
     if (!staticInfo) {
         return <View className="py-8 items-center"><Typography className="text-sm text-gray-400">暂无静态信息</Typography></View>;
     }
-    const {os, cpu, mem, disk, hardware} = staticInfo;
+    const {os, cpu, mem, disk, hardware, network, gpus} = staticInfo;
+    const memTotal = (mem ?? []).reduce((a, m) => a + (m.size || 0), 0);
+    const diskTotal = (disk?.layout ?? []).reduce((a, d) => a + (d.size || 0), 0);
+    const netIfaces = (network ?? []).filter(n => !n.internal);
+
     return (
         <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 12}}>
             <InfoCard icon={<Monitor size={18} color="#3b82f6" />} color="#3b82f6" title="操作系统" subtitle={`${os.distro} ${os.release}`} items={[
-                {k: '架构', v: os.arch},
-                {k: '内核', v: os.kernel},
-                {k: '主机名', v: os.hostname},
+                {k: '主机名', v: txt(os.hostname)},
+                {k: '平台', v: txt(os.platform)},
+                {k: '架构', v: txt(os.arch)},
+                {k: '内核', v: txt(os.kernel)},
+                {k: '系统代号', v: txt(os.codename)},
+                {k: '构建版本', v: txt(os.build)},
+                {k: 'UEFI', v: yesNo(os.uefi)},
+                {k: '虚拟化', v: yesNo(os.hypervizor)},
+                {k: '远程会话', v: yesNo(os.remoteSession)},
             ]} twoColumn={twoColumn} />
             <InfoCard icon={<Cpu size={18} color="#8b5cf6" />} color="#8b5cf6" title="CPU" subtitle={cpu.brand} items={[
-                {k: '厂商', v: cpu.manufacturer},
+                {k: '厂商', v: txt(cpu.manufacturer)},
                 {k: '物理核 / 逻辑核', v: `${cpu.physicalCores} / ${cpu.cores}`},
                 {k: '频率范围', v: `${cpu.speedMin} - ${cpu.speedMax} GHz`},
+                {k: '处理器数量', v: txt(cpu.processors)},
+                {k: '插槽', v: txt(cpu.socket)},
+                {k: '虚拟化', v: yesNo(cpu.virtualization)},
+                {k: '调速器', v: txt(cpu.governor)},
+                {k: '二级缓存', v: cpu.cache?.l2 ? fmtBytes(cpu.cache.l2) : '-'},
+                {k: '三级缓存', v: cpu.cache?.l3 ? fmtBytes(cpu.cache.l3) : '-'},
             ]} twoColumn={twoColumn} />
             <InfoCard icon={<CircuitBoard size={18} color="#22c55e" />} color="#22c55e" title="主板" subtitle={hardware.baseboard?.model || '-'} items={[
-                {k: '厂商', v: hardware.baseboard?.manufacturer || '-'},
-                {k: '版本', v: hardware.baseboard?.version || '-'},
-                {k: '序列号', v: hardware.baseboard?.serial || '-'},
+                {k: '厂商', v: txt(hardware.baseboard?.manufacturer)},
+                {k: '型号', v: txt(hardware.baseboard?.model)},
+                {k: '版本', v: txt(hardware.baseboard?.version)},
+                {k: '序列号', v: txt(hardware.baseboard?.serial)},
+                {k: '资产标签', v: txt(hardware.baseboard?.assetTag)},
             ]} twoColumn={twoColumn} />
             <InfoCard icon={<Microchip size={18} color="#f59e0b" />} color="#f59e0b" title="BIOS" subtitle={hardware.bios?.vendor || '-'} items={[
-                {k: '版本', v: hardware.bios?.version || '-'},
-                {k: '发布日期', v: hardware.bios?.releaseDate || '-'},
+                {k: '厂商', v: txt(hardware.bios?.vendor)},
+                {k: '版本', v: txt(hardware.bios?.version)},
+                {k: '发布日期', v: txt(hardware.bios?.releaseDate)},
+                {k: 'Revision', v: txt(hardware.bios?.revision)},
             ]} twoColumn={twoColumn} />
-            <InfoCard icon={<MemoryStick size={18} color="#06b6d4" />} color="#06b6d4" title="内存条" subtitle={`${mem?.length ?? 0} 条`} items={(mem ?? []).flatMap((m, i) => ([
-                {k: `插槽 ${i + 1}`, v: `${m.manufacturer || ''} ${m.type || ''}`.trim() || '-'},
+            <InfoCard icon={<MemoryStick size={18} color="#06b6d4" />} color="#06b6d4" title="内存条" subtitle={`${mem?.length ?? 0} 条 · 共 ${fmtBytes(memTotal)}`} items={(mem ?? []).flatMap((m, i) => ([
+                {k: `插槽 ${i + 1}`, v: `${txt(m.bank)} · ${txt(m.type)}`},
                 {k: `容量 ${i + 1}`, v: `${fmtBytes(m.size)}${m.clockSpeed ? ' · ' + m.clockSpeed + 'MHz' : ''}`},
+                {k: `规格 ${i + 1}`, v: `${txt(m.formFactor)}${m.voltageConfigured ? ' · ' + m.voltageConfigured + 'V' : ''}`},
             ]))} twoColumn={twoColumn} />
-            <InfoCard icon={<HardDrive size={18} color="#ec4899" />} color="#ec4899" title="磁盘" subtitle={`${disk?.layout?.length ?? 0} 块`} items={(disk?.layout ?? []).flatMap((d, i) => ([
-                {k: `磁盘 ${i + 1}`, v: d.name || d.device || '-'},
-                {k: `容量 ${i + 1}`, v: `${fmtBytes(d.size)} · ${d.type}`},
+            <InfoCard icon={<HardDrive size={18} color="#ec4899" />} color="#ec4899" title="磁盘" subtitle={`${disk?.layout?.length ?? 0} 块 · 共 ${fmtBytes(diskTotal)}`} items={(disk?.layout ?? []).flatMap((d, i) => ([
+                {k: `磁盘 ${i + 1}`, v: txt(d.name || d.device)},
+                {k: `容量 ${i + 1}`, v: `${fmtBytes(d.size)} · ${txt(d.type)}`},
+                {k: `接口 ${i + 1}`, v: txt(d.interfaceType)},
+                {k: `状态 ${i + 1}`, v: `${txt(d.smartStatus)}${d.temperature ? ' · ' + d.temperature + '℃' : ''}`},
             ]))} twoColumn={twoColumn} />
             <InfoCard icon={<Server size={18} color="#6366f1" />} color="#6366f1" title="机型" subtitle={hardware.system?.manufacturer || '-'} items={[
-                {k: '型号', v: hardware.system?.model || '-'},
-                {k: '序列号', v: hardware.system?.serial || '-'},
-                {k: '虚拟化', v: hardware.system?.virtual ? '是' : '否'},
+                {k: '型号', v: txt(hardware.system?.model)},
+                {k: '版本', v: txt(hardware.system?.version)},
+                {k: '序列号', v: txt(hardware.system?.serial)},
+                {k: 'SKU', v: txt(hardware.system?.sku)},
+                {k: 'UUID', v: txt(hardware.system?.uuid)},
+                {k: '虚拟化', v: yesNo(hardware.system?.virtual)},
             ]} twoColumn={twoColumn} />
+            {netIfaces.length > 0 && (
+                <InfoCard icon={<Network size={18} color="#0ea5e9" />} color="#0ea5e9" title="网络接口" subtitle={`${netIfaces.length} 个接口`} items={netIfaces.flatMap((n, i) => ([
+                    {k: `接口 ${i + 1}`, v: `${txt(n.iface)}${n.default ? ' (默认)' : ''}${n.virtual ? ' · 虚拟' : ''}`},
+                    {k: `IPv4 ${i + 1}`, v: txt(n.ip4)},
+                    {k: `MAC ${i + 1}`, v: txt(n.mac)},
+                    {k: `速率 ${i + 1}`, v: n.speed ? `${n.speed} Mbps` : '-'},
+                    {k: `MTU ${i + 1}`, v: txt(n.mtu)},
+                ]))} twoColumn={twoColumn} />
+            )}
+            {gpus && gpus.length > 0 && (
+                <InfoCard icon={<Monitor size={18} color="#f97316" />} color="#f97316" title="显卡" subtitle={`${gpus.length} 个`} items={gpus.flatMap((g, i) => ([
+                    {k: `显卡 ${i + 1}`, v: `${txt(g.vendor)} ${txt(g.model)}`},
+                    {k: `显存 ${i + 1}`, v: g.vram ? `${g.vram} MB` : '-'},
+                    {k: `驱动 ${i + 1}`, v: txt(g.driverVersion)},
+                ]))} twoColumn={twoColumn} />
+            )}
         </View>
     );
 }
 
-/** 根据 label 语义返回对应的小图标 */
+/** 根据 label 语义返回对应的小图标（颜色加深，保证可读性） */
 function labelIcon(label: string) {
     const l = label.toLowerCase();
-    const c = '#cbd5e1';
-    const S = 12;
-    if (l.includes('架构') || l.includes('arch')) return <Cpu size={S} color={c} />;
+    const c = '#64748b';
+    const S = 13;
+    if (l.includes('架构') || l.includes('arch') || l.includes('uefi')) return <CircuitBoard size={S} color={c} />;
     if (l.includes('内核') || l.includes('kernel')) return <Terminal size={S} color={c} />;
     if (l.includes('主机')) return <Server size={S} color={c} />;
     if (l.includes('厂商')) return <Factory size={S} color={c} />;
-    if (l.includes('序列号')) return <Tag size={S} color={c} />;
-    if (l.includes('版本')) return <FileText size={S} color={c} />;
+    if (l.includes('序列号') || l.includes('uuid') || l.includes('sku') || l.includes('mac') || l.includes('代号')) return <Tag size={S} color={c} />;
+    if (l.includes('版本') || l.includes('revision') || l.includes('驱动')) return <FileText size={S} color={c} />;
     if (l.includes('日期')) return <Calendar size={S} color={c} />;
-    if (l.includes('频率')) return <Gauge size={S} color={c} />;
+    if (l.includes('频率') || l.includes('速率') || l.includes('调速')) return <Gauge size={S} color={c} />;
     if (l.includes('温度')) return <Thermometer size={S} color={c} />;
-    if (l.includes('核')) return <Cpu size={S} color={c} />;
-    if (l.includes('内存') || l.includes('缓存')) return <MemoryStick size={S} color={c} />;
-    if (l.includes('插槽')) return <MemoryStick size={S} color={c} />;
+    if (l.includes('处理器') || l.includes('核')) return <Cpu size={S} color={c} />;
+    if (l.includes('内存') || l.includes('缓存') || l.includes('显存') || l.includes('插槽')) return <MemoryStick size={S} color={c} />;
     if (l.includes('磁盘') || l.includes('swap') || l.includes('容量')) return <HardDrive size={S} color={c} />;
-    if (l.includes('型号')) return <Box size={S} color={c} />;
-    if (l.includes('虚拟化')) return <Monitor size={S} color={c} />;
-    if (l.includes('使用率')) return <Activity size={S} color={c} />;
-    if (l.includes('连接') || l.includes('网络')) return <Network size={S} color={c} />;
+    if (l.includes('型号') || l.includes('规格')) return <Box size={S} color={c} />;
+    if (l.includes('虚拟化') || l.includes('平台')) return <Monitor size={S} color={c} />;
+    if (l.includes('使用率') || l.includes('状态')) return <Activity size={S} color={c} />;
+    if (l.includes('连接') || l.includes('网络') || l.includes('接口') || l.includes('ipv4') || l.includes('远程')) return <Network size={S} color={c} />;
     if (l.includes('端点')) return <Link size={S} color={c} />;
     if (l.includes('容器')) return <Container size={S} color={c} />;
     if (l.includes('运行中')) return <Play size={S} color={c} />;
     if (l.includes('暂停')) return <Pause size={S} color={c} />;
     if (l.includes('停止')) return <Square size={S} color={c} />;
     if (l.includes('镜像')) return <Layers size={S} color={c} />;
-    if (l.includes('状态')) return <Activity size={S} color={c} />;
     return <Info size={S} color={c} />;
 }
 
-/** 静态信息明细行高（固定，保证所有卡片行对齐） */
-const INFO_ROW_H = 25;
-/** 明细区可见行数 */
-const INFO_VISIBLE_ROWS = 3;
+/** 静态信息明细行高（加高，拉开相邻两行的间距） */
+const INFO_ROW_H = 34;
+/** 明细区可见行数（6 行 ≈ 204px，与下方实时曲线图高度接近） */
+const INFO_VISIBLE_ROWS = 6;
 
 function InfoCard({icon, color, title, subtitle, items, twoColumn}: {
     icon: React.ReactNode; color: string; title: string; subtitle: string;
@@ -336,7 +386,7 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn}: {
                 </View>
 
                 {/* 固定高度的明细区，超出可滚动 */}
-                <View style={{height: listH, marginTop: 2}}>
+                <View style={{height: listH, marginTop: 4}}>
                     <ScrollView
                         showsVerticalScrollIndicator={false}
                         scrollEventThrottle={16}
@@ -347,7 +397,7 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn}: {
                     >
                         {items.map((it, i) => (
                             <View
-                                key={it.k}
+                                key={`${it.k}-${i}`}
                                 className={`flex flex-row items-center justify-between ${i < items.length - 1 ? 'border-b border-gray-100' : ''}`}
                                 style={{height: INFO_ROW_H}}
                             >
@@ -355,7 +405,7 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn}: {
                                     {labelIcon(it.k)}
                                     <Typography className="text-[11px] text-gray-400" numberOfLines={1}>{it.k}</Typography>
                                 </View>
-                                <Typography className="text-[12px] font-medium text-gray-700 ml-2 flex-1 text-right" numberOfLines={1}>
+                                <Typography className="text-[12px] font-medium text-gray-500 ml-2 flex-1 text-right" numberOfLines={1}>
                                     {it.v}
                                 </Typography>
                             </View>
@@ -377,46 +427,24 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn}: {
     );
 }
 
+// ===================== 历史系列 -> 图表系列 =====================
+
+/** 把 manager 返回的历史结果转为图表系列；pick 为空时取全部系列 */
+function toChartSeries(result: IHistoryResult | null, pick?: (name: string) => boolean): ChartSeries[] {
+    if (!result) return [];
+    const picked = pick ? result.series.filter(s => pick(s.name)) : result.series;
+    return picked.map((s, i) => ({
+        name: s.name,
+        color: PALETTE[i % PALETTE.length],
+        points: s.points,
+    }));
+}
+
 // ===================== 核心标签（CPU + 内存） =====================
 function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
     cpu?: ICpuUsageInfo; mem?: IMemUsageInfo; staticInfo?: IStaticInfo;
-    cpuHistory: CpuSample[]; memHistory: MemSample[]; twoColumn: boolean;
+    cpuHistory: IHistoryResult | null; memHistory: IHistoryResult | null; twoColumn: boolean;
 }) {
-    const cpuTotalSeries: ChartSeries[] = useMemo(() => [
-        {name: '总使用率', color: PALETTE[0], points: cpuHistory.map(p => ({ts: p.ts, value: p.load}))},
-    ], [cpuHistory]);
-
-    const cpuBreakdownSeries: ChartSeries[] = useMemo(() => [
-        {name: '用户态', color: PALETTE[0], points: cpuHistory.map(p => ({ts: p.ts, value: p.loadUser}))},
-        {name: '系统态', color: PALETTE[3], points: cpuHistory.map(p => ({ts: p.ts, value: p.loadSystem}))},
-        {name: '空闲', color: PALETTE[2], points: cpuHistory.map(p => ({ts: p.ts, value: p.loadIdle}))},
-        {name: 'Nice', color: PALETTE[4], points: cpuHistory.map(p => ({ts: p.ts, value: p.loadNice}))},
-        {name: '中断', color: PALETTE[5], points: cpuHistory.map(p => ({ts: p.ts, value: p.loadIrq}))},
-    ], [cpuHistory]);
-
-    const cpuPerCoreSeries: ChartSeries[] = useMemo(() => {
-        const coreCount = cpuHistory.length > 0 ? cpuHistory[cpuHistory.length - 1].loadPerCore.length : 0;
-        return Array.from({length: coreCount}, (_, i) => ({
-            name: `核${i}`,
-            color: PALETTE[i % PALETTE.length],
-            points: cpuHistory.map(p => ({ts: p.ts, value: p.loadPerCore[i] ?? 0})),
-        }));
-    }, [cpuHistory]);
-
-    const memSeries: ChartSeries[] = useMemo(() => [
-        {name: '活跃', color: PALETTE[1], points: memHistory.map(p => ({ts: p.ts, value: p.active / 1024 / 1024}))},
-        {name: '缓存', color: PALETTE[2], points: memHistory.map(p => ({ts: p.ts, value: p.buffcache / 1024 / 1024}))},
-        {name: '可用', color: PALETTE[5], points: memHistory.map(p => ({ts: p.ts, value: p.available / 1024 / 1024}))},
-    ], [memHistory]);
-
-    const memPercentSeries: ChartSeries[] = useMemo(() => [
-        {name: '内存使用率', color: PALETTE[0], points: memHistory.map(p => ({ts: p.ts, value: p.usagePercent}))},
-    ], [memHistory]);
-
-    const memSwapSeries: ChartSeries[] = useMemo(() => [
-        {name: 'Swap 使用', color: PALETTE[3], points: memHistory.map(p => ({ts: p.ts, value: p.swapUsed / 1024 / 1024}))},
-    ], [memHistory]);
-
     return (
         <View className="gap-3">
             {/* 静态信息在上 */}
@@ -433,25 +461,25 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
                 ]} twoColumn={twoColumn} />
             </View>
 
-            {/* 实时曲线在下 */}
+            {/* 历史曲线在下（数据来自 queryHistory 回填 + 实时拼接） */}
             <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 12}}>
                 <ChartCard title="CPU 总使用率" unit="%" twoColumn={twoColumn}>
-                    <LineChart series={cpuTotalSeries} height={190} unit="%" />
+                    <LineChart series={toChartSeries(cpuHistory, n => n === SeriesName.cpu.load)} height={190} unit="%" />
                 </ChartCard>
                 <ChartCard title="CPU 负载分解" unit="%" twoColumn={twoColumn}>
-                    <LineChart series={cpuBreakdownSeries} height={190} unit="%" />
+                    <LineChart series={toChartSeries(cpuHistory, n => CPU_BREAKDOWN_NAMES.includes(n))} height={190} unit="%" />
                 </ChartCard>
                 <ChartCard title="CPU 每核心使用率" unit="%" twoColumn={twoColumn}>
-                    <LineChart series={cpuPerCoreSeries} height={190} unit="%" />
+                    <LineChart series={toChartSeries(cpuHistory, n => n.startsWith('核心'))} height={190} unit="%" />
                 </ChartCard>
                 <ChartCard title="内存使用率" unit="%" twoColumn={twoColumn}>
-                    <LineChart series={memPercentSeries} height={190} unit="%" />
+                    <LineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.usagePercent)} height={190} unit="%" />
                 </ChartCard>
                 <ChartCard title="内存占用" unit="MB" twoColumn={twoColumn}>
-                    <LineChart series={memSeries} height={190} unit="MB" />
+                    <LineChart series={toChartSeries(memHistory, n => MEM_OCCUPY_NAMES.includes(n))} height={190} unit="MB" />
                 </ChartCard>
                 <ChartCard title="Swap 使用" unit="MB" twoColumn={twoColumn}>
-                    <LineChart series={memSwapSeries} height={190} unit="MB" />
+                    <LineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.swapUsed)} height={190} unit="MB" />
                 </ChartCard>
             </View>
         </View>
@@ -461,25 +489,8 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
 // ===================== I/O 标签（磁盘 + 网络） =====================
 function IoTab({disk, net, staticInfo, diskHistory, netHistory, twoColumn}: {
     disk?: IDiskUsageInfo; net?: INetworkUsageInfo[]; staticInfo?: IStaticInfo;
-    diskHistory: DiskSample[]; netHistory: Record<string, NetSample[]>; twoColumn: boolean;
+    diskHistory: IHistoryResult | null; netHistory: IHistoryResult | null; twoColumn: boolean;
 }) {
-    const diskIoSeries: ChartSeries[] = useMemo(() => [
-        {name: '读', color: PALETTE[5], points: diskHistory.map(p => ({ts: p.ts, value: p.read / 1024 / 1024}))},
-        {name: '写', color: PALETTE[1], points: diskHistory.map(p => ({ts: p.ts, value: p.write / 1024 / 1024}))},
-    ], [diskHistory]);
-
-    const netSeries: ChartSeries[] = useMemo(() => {
-        const result: ChartSeries[] = [];
-        let idx = 0;
-        for (const iface of Object.keys(netHistory)) {
-            const arr = netHistory[iface];
-            result.push({name: `${iface}↓`, color: PALETTE[idx % PALETTE.length], points: arr.map(p => ({ts: p.ts, value: p.rx / 1024}))});
-            result.push({name: `${iface}↑`, color: PALETTE[(idx + 1) % PALETTE.length], points: arr.map(p => ({ts: p.ts, value: p.tx / 1024}))});
-            idx += 2;
-        }
-        return result;
-    }, [netHistory]);
-
     return (
         <View className="gap-3">
             {/* 磁盘信息：优先使用实时挂载点，部分平台（如 Windows）无 fsSize 时回退到块设备信息 */}
@@ -505,8 +516,8 @@ function IoTab({disk, net, staticInfo, diskHistory, netHistory, twoColumn}: {
                     {staticInfo!.disk.block!.map((b, i) => (
                         <View key={b.name ?? b.identifier ?? i} className="flex flex-row items-center justify-between py-1">
                             <View className="flex flex-row items-center gap-1.5">
-                                <HardDrive size={12} color="#cbd5e1" />
-                                <Typography className="text-[11px] text-gray-400">{b.mount || b.name || b.identifier}</Typography>
+                                <HardDrive size={13} color="#64748b" />
+                                <Typography className="text-[11px] text-gray-500">{b.mount || b.name || b.identifier}</Typography>
                             </View>
                             <Typography className="text-[12px] font-medium text-gray-700">
                                 {b.size ? fmtBytes(b.size) : '-'}{b.fsType ? ` · ${b.fsType}` : ''}
@@ -534,10 +545,14 @@ function IoTab({disk, net, staticInfo, diskHistory, netHistory, twoColumn}: {
 
             <View style={{flexDirection: 'row', flexWrap: 'wrap', gap: 12}}>
                 <ChartCard title="磁盘 IO 速率" unit="MB/s" twoColumn={twoColumn}>
-                    <LineChart series={diskIoSeries} height={190} unit="MB/s" />
+                    <LineChart
+                        series={toChartSeries(diskHistory, n => n === SeriesName.disk.readRate || n === SeriesName.disk.writeRate)}
+                        height={190}
+                        unit="MB/s"
+                    />
                 </ChartCard>
                 <ChartCard title="网络吞吐" unit="KB/s" twoColumn={twoColumn}>
-                    <LineChart series={netSeries} height={190} unit="KB/s" />
+                    <LineChart series={toChartSeries(netHistory)} height={190} unit="KB/s" />
                 </ChartCard>
             </View>
         </View>
@@ -595,9 +610,13 @@ function DockerTab({docker, containers, twoColumn}: {
 }
 
 function ChartCard({title, unit, twoColumn, children}: {title: string; unit?: string; twoColumn: boolean; children: React.ReactNode}) {
+    const [hovered, setHovered] = useState(false);
     return (
-        <View style={{width: twoColumn ? '48.5%' : '100%'}}>
-            <Card className="gap-1.5 p-4" style={{borderRadius: 12}}>
+        <View
+            style={{width: twoColumn ? '48.5%' : '100%', zIndex: hovered ? 20 : 1, overflow: 'visible'}}
+            {...({onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false)} as any)}
+        >
+            <Card className="gap-1.5 p-4" style={{borderRadius: 12, overflow: 'visible'}}>
                 <View className="flex-row items-center justify-between">
                     <Typography className="text-[13px] font-semibold text-gray-800">{title}</Typography>
                     {unit ? <Typography className="text-[10px] text-gray-400">{unit}</Typography> : null}

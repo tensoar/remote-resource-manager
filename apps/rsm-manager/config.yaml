@@ -3,6 +3,7 @@ app:
   username: 'manager'
   password: 'manager'
   dataDir: '.'
-  collectIntervalSec: 3
+  collectIntervalSec: 2
   secondRetentionDays: 1
   minuteRetentionDays: 7
+  threeMinuteRetentionDays: 30

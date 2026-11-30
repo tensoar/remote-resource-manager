@@ -189,13 +189,15 @@ export class SystemInfoService {
 
     /** 采集静态硬件信息（变化极小，agent 上送时附带） */
     async collectStaticInfo(): Promise<IStaticInfo> {
-        const [os, cpu, mem, disk, hardware] = await Promise.all([
+        const [os, cpu, mem, disk, hardware, network, gpus] = await Promise.all([
             this.getOsGeneralInfo(),
             this.getCpuGeneralInfo(),
             this.getMemGeneralInfo(),
             this.getDiskGeneralInfo(),
             this.getHardwareGeneralInfo(),
+            this.getNetworkGeneralInfo(),
+            this.getGpuDynamicInfo(),
         ]);
-        return {os, cpu, mem, disk, hardware};
+        return {os, cpu, mem, disk, hardware, network, gpus};
     }
 }

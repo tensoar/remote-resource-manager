@@ -35,13 +35,16 @@ export class AppConf {
     dataDir: string = "";
 
     @IsInt({message: "collect interval must be Integer"})
-    collectIntervalSec: number = 3;
+    collectIntervalSec: number = 2;
 
     @IsInt({message: "second-level retention must be Integer"})
     secondRetentionDays: number = 1;
 
     @IsInt({message: "minute-level retention must be Integer"})
     minuteRetentionDays: number = 7;
+
+    @IsInt({message: "three-minute-level retention must be Integer"})
+    threeMinuteRetentionDays: number = 30;
 }
 class Configuration {
     @ValidateNested()
