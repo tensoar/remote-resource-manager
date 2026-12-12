@@ -1,14 +1,14 @@
 import {Ionicons} from "@expo/vector-icons";
 import {Tabs, useSegments} from "expo-router";
-import {JSX, useEffect} from "react";
+import {JSX} from "react";
 import {useWindowDimensions, View} from "react-native";
 import {useCSSVariable} from "uniwind";
 import WebTabs from "@/components/WebTabs";
 import AgentSelector from "@/components/AgentSelector";
+import {ToastHost} from "@/components/ToastHost";
 import {useSettings} from "@/hooks/useSettings";
 import useWebStyle from "@/hooks/useWebStyle";
 import {Folder, Home, Settings} from "lucide-react-native";
-import {MessageHub, MessagePayload} from "@/util";
 import {StatusBar} from "react-native";
 
 export default function TabsLayout(): JSX.Element {
@@ -22,18 +22,6 @@ export default function TabsLayout(): JSX.Element {
     // 服务器选择栏只在「概览」「文件」页展示；设置页与服务器无关，隐藏以减少干扰
     const inSettingPage = segments.includes('setting' as never);
     const showAgentBar = !useWeb && compact && !inSettingPage;
-
-    useEffect(() => {
-        const messageHandler = (payload: MessagePayload) => {
-            if (payload.type === 'notification') {
-                alert(payload.message);
-            }
-        }
-        MessageHub.on(messageHandler);
-        return () => {
-            MessageHub.remove(messageHandler);
-        }
-    }, [])
 
     return (
         <View className="flex-1 bg-background overflow-auto">
@@ -105,6 +93,8 @@ export default function TabsLayout(): JSX.Element {
                     />
                 </Tabs>
             </View>
+            {/* 全局轻提示：统一风格的浮层，替代系统 alert */}
+            <ToastHost />
         </View>
     );
 }

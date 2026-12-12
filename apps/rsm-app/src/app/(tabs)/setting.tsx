@@ -22,6 +22,7 @@ import {MessageHub} from "@/util";
 import {IAgent} from "@rsm/shared-all";
 import {Copy, Fingerprint, LogOut, Pencil, Plus, Power, PowerOff, Server, Settings as SettingsIcon, Trash2, User, X, SlidersHorizontal, type LucideIcon} from "lucide-react-native";
 import {ActionMenu, RowMenuButton} from "@/components/ActionMenu";
+import {ConfirmDialog, type ConfirmState} from "@/components/ConfirmDialog";
 import {useAuth} from "@/hooks/useAuth";
 
 interface AgentForm {
@@ -121,54 +122,6 @@ function TableAction({title, color, onPress, children}: {
     );
 }
 
-interface ConfirmState {
-    title: string;
-    message: string;
-    confirmText: string;
-    danger?: boolean;
-    onConfirm: () => Promise<void> | void;
-}
-
-/** 统一的二次确认弹窗（Web / 原生行为一致，只在内存中渲染一个实例） */
-function ConfirmDialog({state, busy, onCancel, onConfirm}: {
-    state: ConfirmState | null; busy: boolean; onCancel: () => void; onConfirm: () => void;
-}) {
-    return (
-        <Modal visible={!!state} transparent animationType="fade" onRequestClose={onCancel}>
-            <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 20}}>
-                <View style={{width: '100%', maxWidth: 400, backgroundColor: '#ffffff', borderRadius: 12, padding: 18, gap: 10}}>
-                    <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>{state?.title}</Typography>
-                    <Typography className="text-gray-600" style={{fontSize: 12, lineHeight: 18}}>{state?.message}</Typography>
-                    <View style={{flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4}}>
-                        <Pressable
-                            onPress={onCancel}
-                            disabled={busy}
-                            style={{height: 30, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f5f8', opacity: busy ? 0.6 : 1}}
-                        >
-                            <Typography className="text-gray-500" style={{fontSize: 12}}>取消</Typography>
-                        </Pressable>
-                        <Pressable
-                            onPress={onConfirm}
-                            disabled={busy}
-                            style={{
-                                height: 30, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-                                backgroundColor: state?.danger ? '#fee2e2' : '#e0ebff', opacity: busy ? 0.6 : 1,
-                            }}
-                        >
-                            <Typography
-                                className={state?.danger ? 'font-medium text-red-600' : 'font-medium text-blue-600'}
-                                style={{fontSize: 12}}
-                            >
-                                {busy ? '处理中...' : (state?.confirmText || '确认')}
-                            </Typography>
-                        </Pressable>
-                    </View>
-                </View>
-            </View>
-        </Modal>
-    );
-}
-
 function SectionTitle({icon, title, subtitle}: {icon: React.ReactNode; title: string; subtitle?: string}) {
     return (
         <View className="flex flex-row items-center gap-2.5">
@@ -255,20 +208,8 @@ export default function Setting(): JSX.Element {
     const [clientTableWidth, setClientTableWidth] = useState(CLIENT_TABLE_W);
     /** 二次确认弹窗（全局只渲染一个实例，避免重复弹出） */
     const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
-    const [confirming, setConfirming] = useState(false);
     /** 三点操作菜单：当前展开的客户端及按钮位置 */
     const [actionMenu, setActionMenu] = useState<{agent: IAgent; x: number; y: number; width: number; height: number} | null>(null);
-
-    const runConfirm = async () => {
-        if (!confirmState || confirming) return;
-        setConfirming(true);
-        try {
-            await confirmState.onConfirm();
-        } finally {
-            setConfirming(false);
-            setConfirmState(null);
-        }
-    };
 
     useEffect(() => {
         let alive = true;
@@ -850,14 +791,7 @@ export default function Setting(): JSX.Element {
             />
 
             {/* 二次确认弹窗 */}
-            <ConfirmDialog
-                state={confirmState}
-                busy={confirming}
-                onCancel={() => {
-                    if (!confirming) setConfirmState(null);
-                }}
-                onConfirm={runConfirm}
-            />
+            <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
 
             {/* 客户端编辑/添加弹窗（移动端友好） */}
             <Modal visible={showForm} transparent animationType="fade" onRequestClose={closeForm}>

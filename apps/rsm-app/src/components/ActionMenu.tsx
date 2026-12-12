@@ -13,23 +13,27 @@ export interface ActionMenuItemDef {
     icon: React.ReactNode;
     color: string;
     dividerBefore?: boolean;
+    /** 不可点击（置灰） */
+    disabled?: boolean;
     onPress: () => void;
 }
 
-function ActionMenuItem({label, icon, color, dividerBefore, onPress}: {
-    label: string; icon: React.ReactNode; color: string; dividerBefore?: boolean; onPress: () => void;
+function ActionMenuItem({label, icon, color, dividerBefore, disabled, onPress}: {
+    label: string; icon: React.ReactNode; color: string; dividerBefore?: boolean; disabled?: boolean; onPress: () => void;
 }) {
     const [hovered, setHovered] = useState(false);
     return (
         <>
             {dividerBefore ? <View style={{height: 1, backgroundColor: '#f1f5f9', marginVertical: 2}} /> : null}
             <Pressable
-                onPress={onPress}
+                onPress={disabled ? undefined : onPress}
+                disabled={disabled}
                 onHoverIn={() => setHovered(true)}
                 onHoverOut={() => setHovered(false)}
                 style={{
                     height: 34, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12,
-                    backgroundColor: hovered ? '#f8fafc' : 'transparent',
+                    backgroundColor: hovered && !disabled ? '#f8fafc' : 'transparent',
+                    opacity: disabled ? 0.4 : 1,
                 }}
             >
                 {icon}

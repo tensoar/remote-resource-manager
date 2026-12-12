@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useRef, useState} from "react";
 import type {JSX} from "react";
-import {Alert, FlatList, Image, Modal, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View} from "react-native";
+import {FlatList, Image, Modal, Platform, Pressable, ScrollView, TextInput, useWindowDimensions, View} from "react-native";
 import {Card, Separator, Typography} from "heroui-native";
 import AppButton from "@/components/AppButton";
 import {useAgent} from "@/hooks/useAgent";
@@ -16,6 +16,7 @@ import {MessageHub} from "@/util";
 import {IFileEntry, ILatestSnapshot, formatBytes, formatDateTime} from "@rsm/shared-all";
 import {Folder, File, ArrowLeft, Download, Trash2, Upload, Plus, Pencil, Eye, X, ChevronRight, MoreHorizontal, Share2} from "lucide-react-native";
 import type {ActionMenuRect} from "@/components/ActionMenu";
+import {ConfirmDialog, type ConfirmState} from "@/components/ConfirmDialog";
 
 const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif'];
 const TEXT_EXT = [
@@ -60,19 +61,6 @@ function mimeOf(name: string): string {
 
 function joinPath(dir: string, name: string): string {
     return (dir === '/' ? `/${name}` : `${dir}/${name}`).replace(/\/+/g, '/');
-}
-
-/** 跨平台二次确认：Web 端 Alert.alert 不生效，使用原生 confirm */
-function confirmDestructive(title: string, message: string, onConfirm: () => void) {
-    if (Platform.OS === 'web') {
-        const ok = (globalThis as any).confirm?.(`${title}\n\n${message}`);
-        if (ok) onConfirm();
-        return;
-    }
-    Alert.alert(title, message, [
-        {text: '取消', style: 'cancel'},
-        {text: '确定', style: 'destructive', onPress: onConfirm},
-    ]);
 }
 
 /** 操作菜单中的一行 */
@@ -170,6 +158,8 @@ export default function ExploreTab(): JSX.Element {
     const [parent, setParent] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [dialog, setDialog] = useState<DialogState>(null);
+    /** 统一二次确认弹窗 */
+    const [confirmState, setConfirmState] = useState<ConfirmState | null>(null);
     const [inputText, setInputText] = useState('');
     const [preview, setPreview] = useState<PreviewState>(null);
     const [latest, setLatest] = useState<ILatestSnapshot | null>(null);
@@ -379,14 +369,20 @@ export default function ExploreTab(): JSX.Element {
     };
 
     const handleDelete = (entry: IFileEntry) => {
-        confirmDestructive('删除确认', `确定删除 ${entry.name} 吗？此操作不可恢复。`, async () => {
-            const res = await WebdavClient.removeEntry(selectedAgent!.id!, entry.path);
-            if (res.ok) {
-                MessageHub.emitNotifier('info', '已删除');
-                load(currentPath);
-            } else {
-                MessageHub.emitNotifier('error', res.msg || '删除失败');
-            }
+        setConfirmState({
+            title: '删除确认',
+            message: `确定删除 ${entry.name} 吗？此操作不可恢复。`,
+            confirmText: '删除',
+            danger: true,
+            onConfirm: async () => {
+                const res = await WebdavClient.removeEntry(selectedAgent!.id!, entry.path);
+                if (res.ok) {
+                    MessageHub.emitNotifier('info', '已删除');
+                    load(currentPath);
+                } else {
+                    MessageHub.emitNotifier('error', res.msg || '删除失败');
+                }
+            },
         });
     };
 
@@ -661,6 +657,9 @@ export default function ExploreTab(): JSX.Element {
                     </Pressable>
                 </Pressable>
             </Modal>
+
+            {/* 统一二次确认（删除等破坏性操作） */}
+            <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
 
             {/* 文件预览（文本 / 图片，Web 与移动端通用） */}
             <Modal visible={!!preview} transparent animationType="fade" onRequestClose={closePreview}>

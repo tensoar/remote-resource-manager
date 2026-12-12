@@ -9,6 +9,7 @@ import {
 } from "@rsm/shared-all";
 import LineChart, {ChartSeries} from "@/components/LineChart";
 import {ActionMenu, RowMenuButton, type ActionMenuRect} from "@/components/ActionMenu";
+import {ConfirmDialog} from "@/components/ConfirmDialog";
 import Svg, {Line as SvgLine, Path as SvgPath} from "react-native-svg";
 import {RestHub} from "@/rest";
 import {MessageHub} from "@/util";
@@ -1550,7 +1551,8 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
                         shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 18, shadowOffset: {width: -4, height: 0},
                     } : {
                         // App：改为居中弹出模态框，避免占满全高延伸到状态栏
-                        width: '92%', maxWidth: 560, maxHeight: '85%',
+                        // 注意：必须用确定高度（height），只给 maxHeight 时内部 flex:1 的 ScrollView 会被压成 0 高
+                        width: '92%', maxWidth: 560, height: '85%',
                         backgroundColor: '#ffffff', borderRadius: 14, overflow: 'hidden',
                         shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 20, shadowOffset: {width: 0, height: 8},
                         elevation: 8,
@@ -1698,6 +1700,25 @@ function dockerStateColor(state: string): string {
     return '#94a3b8';
 }
 
+/** 容器操作二次确认文案 */
+const CONTAINER_ACTION_CONFIRM = {
+    start: {
+        title: '启动容器',
+        confirmText: '启动',
+        message: (name: string) => `确定要启动容器「${name}」吗？`,
+    },
+    stop: {
+        title: '停止容器',
+        confirmText: '停止',
+        message: (name: string) => `确定要停止容器「${name}」吗？停止后该服务将不可用。`,
+    },
+    restart: {
+        title: '重启容器',
+        confirmText: '重启',
+        message: (name: string) => `确定要重启容器「${name}」吗？重启期间服务会短暂中断。`,
+    },
+} as const;
+
 function DockerTab({agentId, docker, containers, twoColumn}: {
     agentId: number;
     docker?: IDockerServiceInfo; containers?: IDockerContainerInfo[]; twoColumn: boolean;
@@ -1709,7 +1730,7 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
 
     /** 三点操作菜单、二次确认、inspect 详情 */
     const [menu, setMenu] = useState<{container: IDockerContainerInfo; rect: ActionMenuRect} | null>(null);
-    const [confirmAction, setConfirmAction] = useState<{kind: 'stop' | 'restart'; container: IDockerContainerInfo} | null>(null);
+    const [confirmAction, setConfirmAction] = useState<{kind: 'start' | 'stop' | 'restart'; container: IDockerContainerInfo} | null>(null);
     const [inspectTarget, setInspectTarget] = useState<IDockerContainerInfo | null>(null);
     const [inspectText, setInspectText] = useState('');
     const [inspectError, setInspectError] = useState<string | null>(null);
@@ -1839,49 +1860,48 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
             <ActionMenu
                 rect={menu?.rect ?? null}
                 items={menu ? [
-                    {label: '运行', icon: <Play size={14} color="#16a34a" />, color: '#334155', onPress: () => void runContainerAction('start', menu.container)},
-                    {label: '停止', icon: <Square size={14} color="#dc2626" />, color: '#334155', onPress: () => setConfirmAction({kind: 'stop', container: menu.container})},
-                    {label: '重启', icon: <RefreshCw size={14} color="#2563eb" />, color: '#334155', onPress: () => setConfirmAction({kind: 'restart', container: menu.container})},
-                    {label: '查看详情', icon: <FileText size={14} color="#475569" />, color: '#334155', dividerBefore: true, onPress: () => void openInspect(menu.container)},
+                    {
+                        label: '运行', icon: <Play size={14} color="#16a34a" />, color: '#334155',
+                        disabled: menu.container.state === 'running',
+                        onPress: () => setConfirmAction({kind: 'start', container: menu.container}),
+                    },
+                    {
+                        label: '停止', icon: <Square size={14} color="#dc2626" />, color: '#334155',
+                        disabled: menu.container.state !== 'running',
+                        onPress: () => setConfirmAction({kind: 'stop', container: menu.container}),
+                    },
+                    {
+                        label: '重启', icon: <RefreshCw size={14} color="#2563eb" />, color: '#334155',
+                        disabled: menu.container.state !== 'running',
+                        onPress: () => setConfirmAction({kind: 'restart', container: menu.container}),
+                    },
+                    {
+                        label: '查看详情', icon: <FileText size={14} color="#475569" />, color: '#334155',
+                        dividerBefore: true,
+                        onPress: () => void openInspect(menu.container),
+                    },
                 ] : []}
                 windowWidth={width}
                 windowHeight={height}
                 onClose={() => setMenu(null)}
             />
 
-            {/* 停止/重启容器二次确认 */}
-            <Modal visible={!!confirmAction} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setConfirmAction(null)}>
-                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 24}}>
-                    <View style={{width: '100%', maxWidth: 380, backgroundColor: '#ffffff', borderRadius: 12, padding: 16, gap: 12}}>
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>
-                            {confirmAction?.kind === 'stop' ? '停止容器' : '重启容器'}
-                        </Typography>
-                        <Typography className="text-gray-500" style={{fontSize: 12, lineHeight: 18}}>
-                            确定要{confirmAction?.kind === 'stop' ? '停止' : '重启'}容器「{confirmAction?.container.name}」吗？该操作会立即影响正在运行的业务。
-                        </Typography>
-                        <View className="flex flex-row justify-end gap-2">
-                            <Pressable onPress={() => setConfirmAction(null)} style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: '#f2f3f5'}}>
-                                <Typography className="text-gray-500" style={{fontSize: 12}}>取消</Typography>
-                            </Pressable>
-                            <Pressable
-                                onPress={() => {
-                                    const task = confirmAction;
-                                    setConfirmAction(null);
-                                    if (task) void runContainerAction(task.kind, task.container);
-                                }}
-                                style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: '#ef4444'}}
-                            >
-                                <Typography className="font-medium text-white" style={{fontSize: 12}}>确定</Typography>
-                            </Pressable>
-                        </View>
-                    </View>
-                </View>
-            </Modal>
+            {/* 容器操作二次确认（统一样式） */}
+            <ConfirmDialog
+                state={confirmAction ? {
+                    title: CONTAINER_ACTION_CONFIRM[confirmAction.kind].title,
+                    message: CONTAINER_ACTION_CONFIRM[confirmAction.kind].message(confirmAction.container.name),
+                    confirmText: CONTAINER_ACTION_CONFIRM[confirmAction.kind].confirmText,
+                    danger: confirmAction.kind !== 'start',
+                    onConfirm: () => runContainerAction(confirmAction.kind, confirmAction.container),
+                } : null}
+                onClose={() => setConfirmAction(null)}
+            />
 
             {/* 容器 inspect 详情：代码风格 JSON */}
             <Modal visible={!!inspectTarget} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setInspectTarget(null)}>
                 <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.45)', padding: 16}}>
-                    <View style={{width: '100%', maxWidth: 820, maxHeight: '88%', backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden'}}>
+                    <View style={{width: '100%', maxWidth: 820, height: '88%', backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden'}}>
                         <View
                             className="flex flex-row items-center justify-between"
                             style={{height: 52, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#eef0f3'}}
@@ -1896,7 +1916,7 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
                                 <X size={18} color="#64748b" />
                             </Pressable>
                         </View>
-                        <ScrollView style={{flexGrow: 0}} contentContainerStyle={{padding: 12}}>
+                        <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 12}}>
                             {inspectLoading ? (
                                 <Typography className="text-gray-400" style={{fontSize: 12, paddingVertical: 16}}>加载中…</Typography>
                             ) : inspectError ? (
