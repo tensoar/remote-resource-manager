@@ -2,7 +2,7 @@ import React from "react";
 import {Pressable} from "react-native";
 import {Typography} from "heroui-native";
 
-type ButtonVariant = 'primary' | 'outline' | 'ghost' | 'danger' | 'danger-soft';
+type ButtonVariant = 'primary' | 'soft' | 'outline' | 'ghost' | 'danger' | 'danger-soft';
 type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 interface AppButtonProps {
@@ -28,14 +28,16 @@ export default function AppButton({
     className = '',
     children,
 }: AppButtonProps) {
-    const sizeClass = size === 'xs' ? 'px-2 py-1'
-        : size === 'sm' ? 'px-3 py-1.5'
-        : size === 'lg' ? 'px-5 py-3'
-        : 'px-4 py-2';
+    const sizeClass = size === 'xs' ? 'px-2'
+        : size === 'sm' ? 'px-3'
+        : size === 'lg' ? 'px-5'
+        : 'px-4';
+    const sizeHeight = size === 'xs' ? 26 : size === 'sm' ? 30 : size === 'lg' ? 42 : 36;
     const baseClass = 'flex-row items-center justify-center rounded-lg';
 
     const variantClass = {
         primary: 'bg-blue-500',
+        soft: 'bg-blue-50',
         outline: 'border border-gray-300 bg-white',
         ghost: 'bg-transparent',
         danger: 'bg-red-500',
@@ -44,6 +46,7 @@ export default function AppButton({
 
     const textColorClass = {
         primary: 'text-white',
+        soft: 'text-blue-600',
         outline: 'text-gray-700',
         ghost: 'text-gray-600',
         danger: 'text-white',
@@ -57,6 +60,7 @@ export default function AppButton({
             onPress={isDisabled ? undefined : onPress}
             className={`${baseClass} ${sizeClass} ${variantClass} ${isDisabled ? 'opacity-40' : ''} ${className}`}
             style={({pressed}) => ({
+                height: sizeHeight,
                 opacity: pressed && !isDisabled ? 0.75 : 1,
             })}
         >

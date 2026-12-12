@@ -1,6 +1,7 @@
 import React, {createContext, useContext, useEffect, useMemo, useState} from "react";
 import {IAgent} from "@rsm/shared-all";
 import {RestHub} from "@/rest";
+import {useAuth} from "@/hooks/useAuth";
 
 interface AgentContextValue {
     agents: IAgent[];
@@ -21,6 +22,7 @@ const AgentContext = createContext<AgentContextValue>({
 });
 
 export function AgentProvider({children}: {children: React.ReactNode}) {
+    const {token} = useAuth();
     const [agents, setAgents] = useState<IAgent[]>([]);
     const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
     const [loading, setLoading] = useState(false);
@@ -43,8 +45,13 @@ export function AgentProvider({children}: {children: React.ReactNode}) {
     };
 
     useEffect(() => {
+        if (!token) {
+            setAgents([]);
+            setSelectedAgentId(null);
+            return;
+        }
         refresh();
-    }, []);
+    }, [token]);
 
     const selectedAgent = useMemo(
         () => agents.find(a => a.id === selectedAgentId) ?? null,

@@ -1,20 +1,16 @@
 import fs from "fs";
-import os from "node:os";
 import path from "path";
 import {load} from "js-yaml";
 import {
-    IsBoolean,
     IsInt,
     IsNotEmpty,
     Max,
-    MaxLength,
     Min,
     ValidateNested,
-    validateSync,
-    ValidationError
 } from "class-validator";
 import {Type} from "class-transformer";
 import {fileURLToPath} from "node:url";
+import {readConfigFile} from "@rsm/shared-backend";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +41,16 @@ export class AppConf {
 
     @IsInt({message: "three-minute-level retention must be Integer"})
     threeMinuteRetentionDays: number = 30;
+
+    /** AES-256 密钥：必须为 32 字节的英文字母、数字或符号（不含空格/中文） */
+    @IsNotEmpty({message: "aes key cannot be empty"})
+    aesKey: string = "";
+
+    /**
+     * 前端 Web 静态资源目录（Expo web 构建产物）。
+     * 相对路径按进程工作目录解析；目录不存在则跳过托管，仅提供 API。
+     */
+    webDir: string = "./web";
 }
 class Configuration {
     @ValidateNested()
@@ -52,15 +58,23 @@ class Configuration {
     app: AppConf = new AppConf();
 }
 
-const configFilePath = process.env.MANAGER_CONF || path.join(__dirname, "..", "..", "config.yaml");
+const {filePath: configFilePath, text: configText} = readConfigFile(
+    'MANAGER_CONF',
+    path.join(__dirname, "..", "..", "config.yaml"),
+);
 
-if (!fs.existsSync(configFilePath)) {
-    throw new Error(`config file does not exist: ${configFilePath}`);
-} else {
-    console.log(`Use config file: ${configFilePath}`);
+const conf = load(configText) as Configuration;
+
+// AES-256 密钥校验：32 个可打印 ASCII 字符（英文字母、数字或符号，不含空格/中文）
+const aesKey = conf.app?.aesKey || '';
+const isValidAesKey = /^[\x21-\x7E]{32}$/.test(aesKey) && Buffer.byteLength(aesKey, 'utf8') === 32;
+if (!isValidAesKey) {
+    console.error(
+        `[配置错误] app.aesKey 必须是 32 字节的英文字母、数字或符号（不能包含空格、中文），` +
+        `当前长度 ${Buffer.byteLength(aesKey, 'utf8')} 字节。请修改配置文件后重启 manager。`
+    );
+    process.exit(1);
 }
-
-const conf = load(fs.readFileSync(configFilePath, "utf8")) as Configuration;
 
 if (process.env.NODE_ENV === "development") {
     const projectDataDir = path.join(__dirname, "..", "..", "data");

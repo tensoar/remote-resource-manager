@@ -1,4 +1,3 @@
-import fs from "fs";
 import os from "node:os";
 import path from "path";
 import {load} from "js-yaml";
@@ -10,11 +9,11 @@ import {
     MaxLength,
     Min,
     ValidateNested,
-    validateSync,
-    ValidationError
+    validateSync
 } from "class-validator";
 import {plainToClass, Type} from "class-transformer";
 import {fileURLToPath} from "node:url";
+import {printValidationErrors, readConfigFile} from "@rsm/shared-backend";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +46,9 @@ export class AppConf {
     @Max(65535, {message: "App port must less than 65535"})
     port: number = 16700;
 
+    @IsNotEmpty({message: "token cannot be empty"})
+    token: string = "";
+
     @IsNotEmpty({message: "public key cannot be empty"})
     publicKey: string = "";
 
@@ -74,6 +76,10 @@ class ManagerConf {
     @IsInt({message: "Report interval must be Integer"})
     @Min(1, {message: "Report interval must greater than 0"})
     reportIntervalSec: number = 2;
+
+    @IsInt({message: "Register retry interval must be Integer"})
+    @Min(1, {message: "Register retry interval must greater than 0"})
+    registrationRetryIntervalSec: number = 10;
 }
 
 class DockerConf {
@@ -101,27 +107,9 @@ class Configuration  {
     docker: DockerConf = new DockerConf();
 }
 
-function plainConsoleValidationErrors(errors: ValidationError[] | undefined) {
-    if (!errors || errors.length === 0) {
-        return [];
-    }
-    for (const error of errors) {
-        if (error.constraints) {
-            console.log(`-> [${error.property}] ${Object.values(error.constraints).join("; ")}`);
-        }
-        plainConsoleValidationErrors(error.children)
-    }
-}
+const {text: configText} = readConfigFile('AGENT_CONF', path.join(__dirname, "..", "..", "config.yaml"));
 
-const configFilePath = process.env.AGENT_CONF || path.join(__dirname, "..", "..", "config.yaml");
-
-if (!fs.existsSync(configFilePath)) {
-    throw new Error(`config file does not exist: ${configFilePath}`);
-} else {
-    console.log(`Use config file: ${configFilePath}`);
-}
-
-const conf = load(fs.readFileSync(configFilePath, "utf8")) as Configuration;
+const conf = load(configText) as Configuration;
 
 for (const location of conf.app.locations) {
     if (location.path.startsWith("~")) {
@@ -131,7 +119,7 @@ for (const location of conf.app.locations) {
 
 const errors = validateSync(plainToClass(Configuration, conf));
 if (errors.length > 0) {
-    plainConsoleValidationErrors(errors);
+    printValidationErrors(errors);
     throw new Error("Configuration check errored.")
 }
 

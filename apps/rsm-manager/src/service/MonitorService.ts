@@ -25,6 +25,8 @@ const MINUTE_RETENTION_MS = (config.app.minuteRetentionDays ?? 7) * DAY_MS;
 const THREE_MINUTE_RETENTION_MS = (config.app.threeMinuteRetentionDays ?? 30) * DAY_MS;
 /** 最新快照缓存的有效时间（毫秒），超过视为 stale */
 const LATEST_TTL_MS = 10 * 1000;
+/** 上报间隔超过该值即告警（毫秒）：正常为 2~3 秒，超过 10 秒说明 agent 侧周期被拉长 */
+const INGEST_GAP_WARN_MS = 10 * 1000;
 
 /**
  * 监控数据接收、缓存、聚合服务。
@@ -44,6 +46,8 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
 
     /** 最新快照缓存：agentId -> { snapshot, staticInfo, receiveTs } */
     private readonly cache = new Map<number, {snapshot: IMonitorSnapshot; staticInfo: IStaticInfo | null; receiveTs: number}>();
+    /** agentId -> 上一次收到上报的时间，用于检测上报周期是否被拉长 */
+    private readonly lastIngestAt = new Map<number, number>();
 
     constructor(
         @InjectRepository(MetricData) private readonly metricRepo: Repository<MetricData>,
@@ -75,20 +79,28 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
 
     /**
      * 接收 agent 主动上送的快照。
-     * 按 agentKey（= Agent.publicKey）匹配已注册的 agent，更新缓存并落库。
-     * @returns 匹配到的 agentId，匹配失败返回 null
+     * agent 已通过令牌认证并在调用处校验注册状态，这里只做入库。
+     * @returns agentId，agent 无效返回 null
      */
-    async ingestReport(report: IAgentReport): Promise<number | null> {
-        const agent = await this.agentService.getRep().findOne({where: {publicKey: report.agentKey}});
-        if (!agent || agent.disabled) {
+    async ingestReport(report: IAgentReport, agent: Agent): Promise<number | null> {
+        if (!agent || agent.disabled || !agent.registered) {
             return null;
         }
         const agentId = agent.id!;
+        const now = Date.now();
         this.cache.set(agentId, {
             snapshot: report.snapshot,
             staticInfo: report.staticInfo ?? null,
-            receiveTs: Date.now(),
+            receiveTs: now,
         });
+        // 检测上报周期是否异常：前端曲线刷新频率直接取决于这里
+        const prevIngest = this.lastIngestAt.get(agentId);
+        this.lastIngestAt.set(agentId, now);
+        if (prevIngest && now - prevIngest > INGEST_GAP_WARN_MS) {
+            this.logger.warn(
+                `agent=${agentId} 上报间隔异常：距上次 ${now - prevIngest}ms（正常 2~3 秒），前端快照会同步变慢`,
+            );
+        }
         // 落库（秒级历史）
         try {
             await this.persistSnapshot({...report.snapshot, agentId});
@@ -226,6 +238,9 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
             loadIrq: sum(s => s.loadIrq ?? 0) / n,
             currentSpeed: sum(s => s.currentSpeed) / n,
             temperature: sum(s => s.temperature) / n,
+            loadAvg1: sum(s => s.loadAvg1 ?? 0) / n,
+            loadAvg5: sum(s => s.loadAvg5 ?? 0) / n,
+            loadAvg15: sum(s => s.loadAvg15 ?? 0) / n,
         });
     }
 
@@ -256,10 +271,24 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
         if (samples.length === 0) return null;
         const n = samples.length;
         const sum = (fn: (s: IDiskUsageInfo) => number) => samples.reduce((acc, s) => acc + fn(s), 0);
+        // 各物理磁盘 IO 平均值（保留设备维度，供历史曲线使用）
+        const devices = Array.from(new Set(samples.flatMap(s => (s.perDisk ?? []).map(p => p.device))));
+        const perDisk = devices.map(device => {
+            const vals = samples
+                .map(s => (s.perDisk ?? []).find(p => p.device === device))
+                .filter((v): v is NonNullable<typeof v> => !!v);
+            const m = vals.length || 1;
+            return {
+                device,
+                readRate: vals.reduce((a, v) => a + v.readRate, 0) / m,
+                writeRate: vals.reduce((a, v) => a + v.writeRate, 0) / m,
+            };
+        });
         return JSON.stringify({
             fsSize: samples[0].fsSize,
             ioReadSec: sum(s => s.ioReadSec) / n,
             ioWriteSec: sum(s => s.ioWriteSec) / n,
+            perDisk,
         });
     }
 
@@ -316,15 +345,17 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
 
     /**
      * 查询历史数据，按窗口跨度自动选择粒度：
-     * - 跨度 ≤ 1 天：second（2 秒级原始采样）
-     * - 1 天 < 跨度 ≤ 7 天：minute（1 分钟聚合）
+     * - 跨度 ≤ 2 小时：second（2 秒级原始采样）
+     * - 2 小时 < 跨度 ≤ 7 天：minute（1 分钟聚合）
      * - 跨度 > 7 天：threeMinute（3 分钟聚合）
      */
     async queryHistory(q: IHistoryQuery): Promise<IHistoryResult> {
         const rangeMs = q.end - q.start;
         let granularity: SampleGranularity;
         let intervalMs: number;
-        if (rangeMs <= DAY_MS) {
+        // 秒级只在 2 小时以内使用：再长单次返回点数会超过 3600，前端多系列渲染会明显卡顿
+        // （1 天窗口若用秒级，理论上是 43200 点）。规则须与前端 granularityForWindow 一致。
+        if (rangeMs <= 2 * 60 * 60 * 1000) {
             granularity = 'second';
             intervalMs = SECOND_INTERVAL_MS;
         } else if (rangeMs <= 7 * DAY_MS) {
@@ -361,6 +392,10 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
                     series.push({name: SeriesName.cpu.core(i), points: samples.map(s => ({ts: s.ts, value: s.v.loadPerCore[i] ?? 0}))});
                 }
                 series.push({name: SeriesName.cpu.temperature, points: samples.map(s => ({ts: s.ts, value: s.v.temperature}))});
+                // 系统负载（1/5/15 分钟）
+                series.push({name: SeriesName.cpu.loadAvg1, points: samples.map(s => ({ts: s.ts, value: s.v.loadAvg1 ?? 0}))});
+                series.push({name: SeriesName.cpu.loadAvg5, points: samples.map(s => ({ts: s.ts, value: s.v.loadAvg5 ?? 0}))});
+                series.push({name: SeriesName.cpu.loadAvg15, points: samples.map(s => ({ts: s.ts, value: s.v.loadAvg15 ?? 0}))});
                 break;
             }
             case 'mem': {
@@ -393,6 +428,24 @@ export class MonitorService implements OnModuleInit, OnModuleDestroy {
                 // IO 速率（MB/s）
                 series.push({name: SeriesName.disk.readRate, points: samples.map(s => ({ts: s.ts, value: s.v.ioReadSec / MB}))});
                 series.push({name: SeriesName.disk.writeRate, points: samples.map(s => ({ts: s.ts, value: s.v.ioWriteSec / MB}))});
+                // 各物理磁盘 IO 速率（MB/s）
+                const diskDevices = Array.from(new Set(samples.flatMap(s => (s.v.perDisk ?? []).map(p => p.device))));
+                for (const device of diskDevices) {
+                    series.push({
+                        name: SeriesName.disk.perDiskRead(device),
+                        points: samples.map(s => {
+                            const p = (s.v.perDisk ?? []).find(x => x.device === device);
+                            return {ts: s.ts, value: (p?.readRate ?? 0) / MB};
+                        }),
+                    });
+                    series.push({
+                        name: SeriesName.disk.perDiskWrite(device),
+                        points: samples.map(s => {
+                            const p = (s.v.perDisk ?? []).find(x => x.device === device);
+                            return {ts: s.ts, value: (p?.writeRate ?? 0) / MB};
+                        }),
+                    });
+                }
                 break;
             }
             case 'net': {

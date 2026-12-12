@@ -6,9 +6,20 @@ import {Agent} from "../entity/Agent.js";
 import {DataSource} from "typeorm";
 import {User} from "../entity/User.js";
 import {MetricData} from "../entity/MetricData.js";
+import {Setting} from "../entity/Setting.js";
+import {AgentWebdavCredential} from "../entity/AgentWebdavCredential.js";
 import {UserService} from "../service/UserService.js";
 import {AgentService} from "../service/AgentService.js";
 import {MonitorService} from "../service/MonitorService.js";
+import {SettingService} from "../service/SettingService.js";
+import {CryptoService} from "../service/CryptoService.js";
+
+/**
+ * SEA（单文件二进制）环境下 require() 只允许内置模块，
+ * TypeORM 内部 PlatformTools.load('better-sqlite3') 会失败。
+ * 打包时由 SEA banner 预加载驱动并挂到 globalThis，这里优先使用它。
+ */
+const injectedSqliteDriver = (globalThis as any).__RSM_SQLITE_DRIVER__;
 
 @Module({
     imports: [
@@ -17,27 +28,37 @@ import {MonitorService} from "../service/MonitorService.js";
             database: path.join(config.app.dataDir, 'rsm.db'),
             enableWAL: true,
             synchronize: false,
+            // 仅在 SEA 环境下注入（普通 node 运行时为 undefined，走 TypeORM 默认加载）
+            ...(injectedSqliteDriver ? {driver: injectedSqliteDriver} : {}),
             entities: [
                 User,
                 Agent,
-                MetricData
+                MetricData,
+                Setting,
+                AgentWebdavCredential
             ],
         }),
         TypeOrmModule.forFeature([
             User,
             Agent,
-            MetricData
+            MetricData,
+            Setting,
+            AgentWebdavCredential
         ])
     ],
     providers: [
         UserService,
         AgentService,
         MonitorService,
+        SettingService,
+        CryptoService,
     ],
     exports: [
         UserService,
         AgentService,
         MonitorService,
+        SettingService,
+        CryptoService,
     ]
 })
 export class OrmModule implements OnModuleInit {
@@ -67,14 +88,37 @@ export class OrmModule implements OnModuleInit {
                         user_id integer not null constraint rsm_agent_fk__user_id references rsm_user,
                         name              TEXT               not null,
                         ip                TEXT               not null,
-                        port              INTEGER default 80 not null,
-                        security_key_hash TEXT               not null,
+                        port              INTEGER default 16700 not null,
+                        token             TEXT               not null,
+                        private_key       TEXT               not null,
                         public_key        TEXT               not null,
-                        disabled          INTEGER,
-                        docker_enabled    INTEGER,
-                        docker_endpoint   TEXT,
-                        docker_connection_type TEXT,
+                        fingerprint       TEXT,
+                        registered        INTEGER default 0 not null,
+                        disabled          INTEGER default 0,
+                        last_auth_time    INTEGER,
                         create_time       INTEGER
+                    );
+                `,
+                postSql: [
+                    `create unique index if not exists idx_agent_token on rsm_agent (token)`
+                ]
+            },
+            {
+                table: "rsm_agent_webdav",
+                initSql: `
+                    create table if not exists rsm_agent_webdav (
+                        agent_id          INTEGER            not null constraint rsm_agent_webdav_pk primary key,
+                        username          TEXT               not null,
+                        password_enc      TEXT               not null
+                    );
+                `
+            },
+            {
+                table: "rsm_setting",
+                initSql: `
+                    create table if not exists rsm_setting (
+                        key               TEXT               not null constraint rsm_setting_pk primary key,
+                        value             TEXT               not null
                     );
                 `
             },
@@ -116,12 +160,9 @@ export class OrmModule implements OnModuleInit {
                     await queryRunner.query(sql);
                 }
             }
+            // 初始化默认定时设置（幂等）
+            await queryRunner.query(`insert or ignore into rsm_setting (key, value) values ('agentValidityMinutes', '20')`);
             await queryRunner.commitTransaction();
-
-            // 轻量列迁移：为已有 rsm_agent 表补充 docker 相关列
-            await this.migrateAgentColumns(queryRunner);
-            // 确保存在默认用户（id=1），供当前临时鉴权中间件使用
-            await this.ensureDefaultUser(queryRunner);
         } catch (err) {
             await queryRunner.rollbackTransaction();
             this.logger.error(`database check error: ${err}`);
@@ -131,37 +172,4 @@ export class OrmModule implements OnModuleInit {
             await queryRunner.release();
         }
     }
-
-    /** 为已存在的 rsm_agent 表补充新增列（幂等） */
-    private async migrateAgentColumns(queryRunner: any) {
-        if (!await queryRunner.hasTable('rsm_agent')) return;
-        const table = await queryRunner.getTable('rsm_agent');
-        if (!table) return;
-        const colNames = new Set(table.columns.map((c: any) => c.name));
-        const additions: {name: string; sql: string}[] = [
-            {name: 'docker_enabled', sql: `alter table rsm_agent add column docker_enabled INTEGER`},
-            {name: 'docker_endpoint', sql: `alter table rsm_agent add column docker_endpoint TEXT`},
-            {name: 'docker_connection_type', sql: `alter table rsm_agent add column docker_connection_type TEXT`},
-        ];
-        for (const add of additions) {
-            if (!colNames.has(add.name)) {
-                this.logger.log(`add column ${add.name} to rsm_agent ...`);
-                await queryRunner.query(add.sql);
-            }
-        }
-    }
-
-    /** 确保默认用户存在（供当前临时鉴权中间件 req.userId=1 使用） */
-    private async ensureDefaultUser(queryRunner: any) {
-        if (!await queryRunner.hasTable('rsm_user')) return;
-        const rows = await queryRunner.query(`select count(*) as c from rsm_user where id = 1`);
-        if (rows[0]?.c === 0) {
-            this.logger.log('create default user (id=1) ...');
-            await queryRunner.query(
-                `insert into rsm_user (id, username, password_hash, email, create_time) values (1, 'admin', 'admin', 'admin@local', ?)`,
-                [Date.now()],
-            );
-        }
-    }
-
 }

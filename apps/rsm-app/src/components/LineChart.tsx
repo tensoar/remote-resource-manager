@@ -1,7 +1,8 @@
 import React, {useMemo, useRef, useState} from "react";
-import {Pressable, Platform, ScrollView, StyleSheet, Text, View} from "react-native";
+import {Pressable, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View} from "react-native";
 import Svg, {Line, Path, Text as SvgText, Defs, LinearGradient, Stop, Circle} from "react-native-svg";
 import {ChevronLeft, ChevronRight} from "lucide-react-native";
+import {formatClockTime, formatDateTimeShort} from "@rsm/shared-all";
 
 export interface ChartSeries {
     name: string;
@@ -21,9 +22,11 @@ interface LineChartProps {
 }
 
 /** 绘图区内边距：左侧留给 Y 轴刻度，底部留给 X 轴时间刻度 */
-const PAD = {l: 36, r: 12, t: 12, b: 20};
-/** tooltip 最多展示的系列数 */
-const TOOLTIP_MAX_ITEMS = 10;
+const PAD = {l: 40, r: 12, t: 12, b: 22};
+/** tooltip 单行高度 / 头部高度 / 上下内边距，用于估算可见行数 */
+const TIP_ROW_H = 18;
+const TIP_HEADER_H = 24;
+const TIP_PADDING_V = 16;
 /** 一天的毫秒数，超过该跨度 X 轴/tooltip 显示日期 */
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -37,6 +40,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     const [tipH, setTipH] = useState(0);
     const wrapRef = useRef<View>(null);
     const originX = useRef(0);
+    const {height: windowHeight} = useWindowDimensions();
 
     const W = boxWidth > 0 ? boxWidth : 600;
     const innerW = Math.max(10, W - PAD.l - PAD.r);
@@ -67,7 +71,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
         const xTicks: {ts: number; text: string}[] = [];
         for (let i = 0; i < xCount; i++) {
             const ts = uniq[0] + (uniq[uniq.length - 1] - uniq[0]) * (i / (xCount - 1));
-            xTicks.push({ts, text: formatTime(ts)});
+            xTicks.push({ts, text: formatClockTime(ts)});
         }
         return {times: uniq, minTs: uniq[0], maxTs: uniq[uniq.length - 1], yMin: scale.min, yMax: scale.max, yTicks: scale.ticks, xTicks};
     }, [series]);
@@ -77,7 +81,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
 
     // 跨度超过 1 天时时间刻度带上日期，否则只显示时分秒
     const spanMs = maxTs - minTs;
-    const formatTick = (ts: number) => (spanMs > DAY_MS ? formatDateTimeShort(ts) : formatTime(ts));
+    const formatTick = (ts: number) => (spanMs > DAY_MS ? formatDateTimeShort(ts) : formatClockTime(ts));
 
     // ===== 路径 =====
     const {paths, areas, latest} = useMemo(() => {
@@ -161,16 +165,45 @@ export default function LineChart({series, height = 200, showLegend = true, fill
         }).filter(i => i.value !== undefined) as {name: string; color: string; value: number}[]
         : [];
     const sortedItems = tooltipItems.slice().sort((a, b) => b.value - a.value);
-    const shownItems = sortedItems.slice(0, TOOLTIP_MAX_ITEMS);
+
+    // 单列在图表高度内能放下的行数；超过后改为两列，并利用屏幕高度尽量多展示
+    const chartRows = Math.max(4, Math.floor((height - TIP_HEADER_H - TIP_PADDING_V) / TIP_ROW_H));
+    const screenRows = Math.max(chartRows, Math.floor((Math.min(windowHeight * 0.72, 720) - TIP_HEADER_H - TIP_PADDING_V) / TIP_ROW_H));
+    const twoColumns = sortedItems.length > chartRows;
+    const maxVisible = twoColumns ? screenRows * 2 : screenRows;
+    const shownItems = sortedItems.slice(0, maxVisible);
     const restCount = sortedItems.length - shownItems.length;
+    const splitAt = Math.ceil(shownItems.length / 2);
+    const leftItems = twoColumns ? shownItems.slice(0, splitAt) : shownItems;
+    const rightItems = twoColumns ? shownItems.slice(splitAt) : [];
+    // 两列时列宽收窄，label 与 value 的间距约为原来的 1/2；单列同样收紧
+    const tipWidth = twoColumns ? Math.min(320, Math.max(280, W - 4)) : 180;
 
     const activeX = activeTs != null ? tsToX(activeTs) : 0;
-    const tooltipLeft = Math.max(2, Math.min(W - 175, activeX + 10));
-    // 浮层过高时（如每核心使用率图例很多）向上翻转，尽量完整落在图表高度内；
+    // 默认显示在指针右侧，右侧空间不足时翻转到左侧，并夹在图表宽度内
+    let tooltipLeft = activeX + 10;
+    if (tooltipLeft + tipWidth > W - 2) {
+        tooltipLeft = activeX - tipWidth - 10;
+    }
+    tooltipLeft = Math.max(2, Math.min(W - tipWidth - 2, tooltipLeft));
+    // 浮层过高时向上翻转，尽量完整落在图表高度内；
     // 仍超出时允许溢出到卡片外（容器 overflow visible + 卡片 hover 抬层），不再被裁剪
     const tipTop = tipH > 0 && PAD.t + tipH > height - 2
         ? Math.max(2, height - tipH - 4)
         : PAD.t;
+
+    const renderTipItem = (it: {name: string; color: string; value: number}) => (
+        <View
+            key={`tt-${it.name}`}
+            style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', height: TIP_ROW_H}}
+        >
+            <View style={{flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 6, minWidth: 0}}>
+                <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: it.color, marginRight: 5}} />
+                <Text className="text-[12px] text-gray-500" numberOfLines={1}>{it.name}</Text>
+            </View>
+            <Text className="text-[12px] font-medium text-gray-800">{fmtVal(it.value)}{unit}</Text>
+        </View>
+    );
 
     // web 端鼠标跟随（react-native-web 会透传 onMouseMove / onMouseLeave）
     const webMouseProps = {
@@ -206,7 +239,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                         return (
                             <React.Fragment key={`gy-${i}`}>
                                 <Line x1={PAD.l} y1={y} x2={PAD.l + innerW} y2={y} stroke="#e8eaed" strokeWidth={1} strokeDasharray="3 3" />
-                                <SvgText x={PAD.l - 5} y={y + 3.5} fontSize={10} fill="#8b93a1" textAnchor="end">
+                                <SvgText x={PAD.l - 5} y={y + 4} fontSize={12} fill="#4b5563" textAnchor="end">
                                     {fmtVal(v)}
                                 </SvgText>
                             </React.Fragment>
@@ -233,8 +266,8 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             key={`xt-${i}`}
                             x={tsToX(t.ts)}
                             y={height - 5}
-                            fontSize={11}
-                            fill="#8b93a1"
+                            fontSize={12}
+                            fill="#4b5563"
                             textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
                         >
                             {formatTick(t.ts)}
@@ -270,8 +303,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             position: 'absolute',
                             left: tooltipLeft,
                             top: tipTop,
-                            minWidth: 140,
-                            maxWidth: 210,
+                            width: tipWidth,
                             backgroundColor: '#ffffff',
                             borderRadius: 8,
                             borderWidth: 1,
@@ -286,18 +318,21 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             elevation: 30,
                         }}
                     >
-                        <Text className="text-[12px] text-gray-400 mb-1.5">{formatTick(activeTs)}</Text>
-                        {shownItems.map(it => (
-                            <View key={`tt-${it.name}`} className="flex-row items-center justify-between" style={{paddingVertical: 2}}>
-                                <View className="flex-row items-center" style={{flex: 1, marginRight: 8}}>
-                                    <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: it.color, marginRight: 5}} />
-                                    <Text className="text-[12px] text-gray-500" numberOfLines={1}>{it.name}</Text>
-                                </View>
-                                <Text className="text-[12px] font-medium text-gray-800">{fmtVal(it.value)}{unit}</Text>
+                        <Text className="text-[12px] text-gray-400" style={{height: TIP_HEADER_H - 6, lineHeight: 18}}>
+                            {formatTick(activeTs)}
+                        </Text>
+                        <View style={{flexDirection: 'row', gap: twoColumns ? 16 : 0}}>
+                            <View style={{flex: 1, minWidth: 0}}>
+                                {leftItems.map(renderTipItem)}
                             </View>
-                        ))}
+                            {twoColumns && (
+                                <View style={{flex: 1, minWidth: 0}}>
+                                    {rightItems.map(renderTipItem)}
+                                </View>
+                            )}
+                        </View>
                         {restCount > 0 && (
-                            <Text className="text-[11px] text-gray-400 mt-1">其余 {restCount} 项</Text>
+                            <Text className="text-[11px] text-gray-400" style={{marginTop: 2}}>其余 {restCount} 项</Text>
                         )}
                     </View>
                 )}
@@ -400,21 +435,6 @@ function niceScale(min: number, max: number, count: number): {min: number; max: 
         ticks.push(Math.abs(v) < step / 1e6 ? 0 : v);
     }
     return {min: niceMin, max: niceMax, ticks};
-}
-
-function pad2(n: number): string {
-    return String(n).padStart(2, '0');
-}
-
-function formatTime(ts: number): string {
-    const d = new Date(ts);
-    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
-}
-
-/** 跨天窗口使用的短日期时间格式：MM-DD HH:MM */
-function formatDateTimeShort(ts: number): string {
-    const d = new Date(ts);
-    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
 /** 将点序列转为平滑曲线 path（Catmull-Rom 转贝塞尔） */

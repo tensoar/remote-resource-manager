@@ -5,18 +5,24 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "postinstall": "node scripts/patch-pdfjs.mjs",
     "dev:agent": "turbo dev --filter=@rsm/agent",
     "dev:manager": "turbo dev --filter=@rsm/manager",
     "dev:all": "turbo dev",
     "build:agent": "turbo build --filter=@rsm/agent",
     "build:manager": "turbo build --filter=@rsm/manager",
     "build:app-web": "turbo build:web --filter=@rsm/app",
-
     "dev:app-web": "pnpm --filter rsm-app run web",
-    "dev:app-android": "pnpm --filter rsm-app run android"
+    "dev:app-android": "pnpm --filter rsm-app run android",
+    "package:manager": "node scripts/package.mjs manager",
+    "package:agent": "node scripts/package.mjs agent",
+    "package:app": "node scripts/package.mjs app",
+    "package:all": "node scripts/package.mjs all"
   },
   "devDependencies": {
     "cross-env": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "postject": "1.0.0-alpha.6",
     "turbo": "^2",
     "typescript": "^5"
   },

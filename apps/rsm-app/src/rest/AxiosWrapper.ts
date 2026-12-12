@@ -35,9 +35,20 @@ const ApiSuccessCode = 1000;
 // }
 
 export class AxiosWrapper<T extends AxiosResponse<any>> {
-    static createInstance(config: AxiosRequestConfig<any>) {
+    static createInstance(config: AxiosRequestConfig<any>, tokenProvider?: () => string | null) {
         const instance = axios.create(config);
-        // instance.interceptors.request.use(requestInterceptor);
+        if (tokenProvider) {
+            instance.interceptors.request.use((cfg) => {
+                const token = tokenProvider();
+                if (token) {
+                    if (!cfg.headers) {
+                        (cfg as any).headers = {};
+                    }
+                    (cfg.headers as any).Authorization = `Bearer ${token}`;
+                }
+                return cfg;
+            });
+        }
         return new CustomizedAxiosInstance(instance);
     }
 }
@@ -56,7 +67,9 @@ class CustomizedAxiosInstance {
     }
 
     private needLogout(statusCode: number): boolean {
-        return statusCode === HttpStatusCode.Unauthorized || statusCode === HttpStatusCode.Forbidden;
+        // 同时兼容 HTTP 状态码与业务返回码
+        return statusCode === HttpStatusCode.Unauthorized || statusCode === HttpStatusCode.Forbidden
+            || statusCode === 1401 || statusCode === 1403;
     }
 
     private extractBody<D = any>(resp: AxiosResponse<R<D>>): R<D> | R<null> {
@@ -71,9 +84,9 @@ class CustomizedAxiosInstance {
                 errText = respData.msg;
             }
             if (this.needLogout(statusCode)) {
-                MessageHub.emitNotifier('error', errText);
+                // 只发出登出动作，错误提示统一交给调用方，避免重复弹框
                 MessageHub.emitAction('logout');
-                return R.fail("请重新登录");
+                return R.fail("登录已失效，请重新登录");
             }
             return R.fail(errText);
         }
@@ -81,9 +94,8 @@ class CustomizedAxiosInstance {
             return R.fail("远程调用失败,无有效返回,请检查网络连接");
         }
         if (respData.code !== ApiSuccessCode && this.needLogout(respData.code)) {
-            MessageHub.emitNotifier('error', respData.msg);
             MessageHub.emitAction('logout');
-            return R.fail("请重新登录");
+            return R.fail("登录已失效，请重新登录");
         }
         return new R(respData.code, respData.data, respData.msg);
     }

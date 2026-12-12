@@ -38,6 +38,12 @@ export interface ICpuUsageInfo {
     loadIdle: number;
     loadNice: number;
     loadIrq: number;
+    /** 系统平均负载：1 分钟（Windows 无原生 loadavg 时为 CPU 使用率近似值） */
+    loadAvg1?: number;
+    /** 系统平均负载：5 分钟 */
+    loadAvg5?: number;
+    /** 系统平均负载：15 分钟 */
+    loadAvg15?: number;
     /** 当前频率（MHz） */
     currentSpeed: number;
     /** 温度（℃） */
@@ -84,6 +90,12 @@ export interface IDiskUsageInfo {
     /** 磁盘整体 IO 速率（字节/秒） */
     ioReadSec: number;
     ioWriteSec: number;
+    /** 各物理磁盘 IO 速率（字节/秒，Linux 采集，其他平台为空） */
+    perDisk?: {
+        device: string;
+        readRate: number;
+        writeRate: number;
+    }[];
 }
 
 /** 网络实时动态信息（补充收发速率） */
@@ -144,9 +156,17 @@ export interface IDockerContainerInfo {
         memUsage: number;
         memLimit: number;
         memPercent: number;
+        /** 网络接收速率（字节/秒） */
         netRx: number;
+        /** 网络发送速率（字节/秒） */
         netTx: number;
+        /** 网络累计接收字节数（容器启动以来，旧版 agent 不上送） */
+        netRxTotal?: number;
+        /** 网络累计发送字节数（容器启动以来，旧版 agent 不上送） */
+        netTxTotal?: number;
+        /** 块设备累计读取字节数 */
         blockRead: number;
+        /** 块设备累计写入字节数 */
         blockWrite: number;
         pids: number;
     };
@@ -156,6 +176,8 @@ export interface IDockerContainerInfo {
 export interface IMonitorSnapshot {
     agentId?: number;
     ts: number;
+    /** 系统已运行时长（秒） */
+    uptime?: number;
     cpu: ICpuUsageInfo;
     mem: IMemUsageInfo;
     disk: IDiskUsageInfo;
@@ -175,6 +197,8 @@ export interface IStaticInfo {
     network?: INetworkGeneralInfo[];
     /** 显卡信息（可选，旧版 agent 不上送该字段） */
     gpus?: IGpuDynamicInfo[];
+    /** 本次静态信息（含 SMART）采集完成时间，毫秒时间戳；旧版 agent 无此字段 */
+    collectedAt?: number;
 }
 
 /**
@@ -191,6 +215,9 @@ export const SeriesName = {
         nice: 'Nice',
         irq: '中断',
         temperature: '温度',
+        loadAvg1: '1 分钟负载',
+        loadAvg5: '5 分钟负载',
+        loadAvg15: '15 分钟负载',
         core: (i: number) => `核心${i}`,
     },
     mem: {
@@ -205,6 +232,8 @@ export const SeriesName = {
         fs: (mount: string) => `磁盘 ${mount}`,
         readRate: '读速率(MB/s)',
         writeRate: '写速率(MB/s)',
+        perDiskRead: (device: string) => `${device} 读取`,
+        perDiskWrite: (device: string) => `${device} 写入`,
     },
     net: {
         rx: (iface: string) => `${iface} 接收`,
@@ -218,10 +247,11 @@ export const SeriesName = {
 
 /** agent 主动上送给 manager 的完整载荷 */
 export interface IAgentReport {
-    /** agent 标识（对应 manager 中 Agent.publicKey） */
-    agentKey: string;
+    /** @deprecated 已改为通过 x-agent-token 识别 agent，保留仅为兼容 */
+    agentKey?: string;
     snapshot: IMonitorSnapshot;
-    staticInfo: IStaticInfo;
+    /** 静态信息（含 SMART）：首次采集完成前可能缺省 */
+    staticInfo?: IStaticInfo;
 }
 
 /** manager 缓存的最新快照（前端实时展示用） */

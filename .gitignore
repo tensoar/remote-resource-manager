@@ -143,3 +143,17 @@ vite.config.ts.timestamp-*
 .vite/
 .turbo
 .idea
+
+# 运行时数据与密钥（不入库）
+apps/rsm-manager/data/
+apps/rsm-manager/*.db
+apps/rsm-manager/*.db-*
+apps/rsm-manager/.jwt-secret
+apps/rsm-manager/.tmp-bundle.cjs
+
+# file-viewer 生成资源：由 file-viewer-copy-assets 生成，不入库
+apps/rsm-app/public/file-viewer/
+
+# 临时构建产物与本地记录
+.tmp-sea-build/
+.workbuddy/

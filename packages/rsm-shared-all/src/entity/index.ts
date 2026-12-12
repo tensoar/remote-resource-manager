@@ -5,16 +5,28 @@ export interface IAgent {
     name: string;
     ip: string;
     port: number;
-    securityKeyHash: string;
+    /** @deprecated 已由 token + RSA 认证替代，保留仅为兼容旧数据 */
+    securityKeyHash?: string;
+    /** RSA 公钥（PEM），由 manager 生成并下发到 agent */
     publicKey: string;
+    /** agent 认证令牌（uuid v4），由 manager 生成 */
+    token?: string;
+    /** agent 机器指纹（sha256），首次注册后写入 */
+    fingerprint?: string | null;
+    /** 是否已完成注册（指纹校验通过） */
+    registered?: boolean;
+    /** agent WebDAV 用户名（manager 访问 agent WebDAV 时使用） */
+    webdavUsername?: string;
+    /** agent WebDAV 密码（仅写入时使用，接口不会返回） */
+    webdavPassword?: string;
     disabled: boolean;
     createTime: number;
-    /** 是否启用 docker 监控 */
-    dockerEnabled?: boolean;
-    /** docker 连接地址（socket 路径或 http url） */
-    dockerEndpoint?: string;
-    /** docker 连接方式 */
-    dockerConnectionType?: 'socket' | 'http';
+    /**
+     * 最近一次上报的 Docker 监控状态（只读）。
+     * Docker 的启用与连接配置在 agent 的 config.yaml 中，manager 不保存该配置，
+     * 此字段由 manager 根据 agent 上报的快照动态附加。
+     */
+    dockerStatus?: 'unknown' | 'disabled' | 'uninstalled' | 'connected' | 'disconnected';
 }
 
 export interface IUser {

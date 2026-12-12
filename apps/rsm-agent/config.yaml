@@ -3,22 +3,38 @@ app:
   webDAV:
     username: agent
     password: agent
-  publicKey: 'agent-001'
+  # 以下两项由 manager 在「添加客户端」时生成，请拷贝后替换
+  # token: 随机 uuid v4 令牌
+  token: '48b4871c-2f34-4469-a47f-18f950d682d1'
+  # publicKey: manager 生成的 RSA 公钥（PEM）
+  publicKey: |
+    -----BEGIN PUBLIC KEY-----
+    MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA5Xu7HBq1GeDj1VwSd9Ud
+    oGWEy16ccZ0nO9Vum+35/7GYBhSuu9GwTNj6IA7l7OxoypV0NeqKoYfpvBuk48hp
+    wXaVQmh/zaithGo71lj9wB8fWCKL+6r85CXP/j8b1ha2d2hcOS8Nk916GkzEPluL
+    ImJWNJON7RGN3uK5VaKj2hYAapaE7tFZCE6iN1gPQuJdRbeKIx8FUwtpXiR2K7Iq
+    HAgSCwltDOS8XG2Olua+nXzLVTFBMFyS8gXy1P9usYBF+Xz7VmvkJMN3mh4yC9rK
+    1ZHHsSzvOH26OAa7O4nzYy0fB4mwJWXwzU0Em1/LJ32yNvLblt9jTVyO/YH8L1np
+    DQIDAQAB
+    -----END PUBLIC KEY-----
+
   locations:
-    - path: '~/Pictures'
-      alias: Pictures
-      readonly: false
-      enableCache: false
-    - path: '~/Downloads'
-      alias: Downloads
-      readonly: false
-      enableCache: false
+      - path: '~/Pictures'
+        alias: Pictures
+        readonly: false
+        enableCache: false
+      - path: 'E:\downloads'
+        alias: Downloads
+        readonly: false
+        enableCache: false
 
 manager:
   host: localhost
   port: 16000
   useHttps: false
   reportIntervalSec: 2
+  # 注册失败后重新注册的间隔（秒），默认 10
+  registrationRetryIntervalSec: 10
 
 docker:
   enabled: false

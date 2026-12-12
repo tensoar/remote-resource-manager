@@ -7,7 +7,9 @@ import config from "./config/config.js";
 import { LoggingMiddleware } from "@rsm/shared-backend";
 
 async function bootstrap() {
-    const app = await NestFactory.create(AppModule);
+    // 关闭 Nest 默认 body 解析：WebDAV 的 PUT/PROPFIND 必须在中间件中拿到原始请求体，
+    // 否则 JSON 等类型的文件上传会被 body-parser 提前消费。
+    const app = await NestFactory.create(AppModule, {bodyParser: false});
 
     // 启用 WebDAV，并配置 HTTP Basic 鉴权
     const userManager = new webdav.SimpleUserManager();

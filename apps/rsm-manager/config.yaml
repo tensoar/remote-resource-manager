@@ -1,8 +1,9 @@
 app:
   port: 16000
-  username: 'manager'
-  password: 'manager'
   dataDir: '.'
+  # 必填：32 字节的英文字母、数字或符号（不能包含空格、中文）。
+  # 请改为你自己的密钥后重启 manager；未配置或长度不符时 manager 会输出错误并退出。
+  aesKey: 'MQTaZ9Fl1u8inqz!14HIBcdGpnCF3lnf'
   collectIntervalSec: 2
   secondRetentionDays: 1
   minuteRetentionDays: 7
