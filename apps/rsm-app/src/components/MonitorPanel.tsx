@@ -1685,7 +1685,7 @@ const DOCKER_COLUMNS: {label: string; flex: number; w: number}[] = [
     {label: '网络↑', flex: 0.8, w: 85},
     {label: '累计↓', flex: 0.85, w: 90},
     {label: '累计↑', flex: 0.85, w: 90},
-    {label: '', flex: 0.5, w: 48},
+    {label: '操作', flex: 0.6, w: 56},
 ];
 const DOCKER_TABLE_W = DOCKER_COLUMNS.reduce((a, c) => a + c.w, 0);
 
@@ -1789,8 +1789,11 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
                     <TableContainer scroll={compactScreen} minWidth={DOCKER_TABLE_W}>
                         <View style={{width: '100%'}}>
                             <View className="flex flex-row items-center" style={{height: 30, backgroundColor: '#f8fafc', borderRadius: 6, paddingHorizontal: 8}}>
-                                {DOCKER_COLUMNS.map(c => (
-                                    <View key={c.label} style={{...colDim(c), minWidth: 0}}>
+                                {DOCKER_COLUMNS.map((c, i) => (
+                                    <View
+                                        key={c.label}
+                                        style={{...colDim(c), minWidth: 0, alignItems: i === DOCKER_COLUMNS.length - 1 ? 'flex-end' : 'flex-start'}}
+                                    >
                                         <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}} numberOfLines={1}>{c.label}</Typography>
                                     </View>
                                 ))}

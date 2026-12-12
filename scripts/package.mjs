@@ -982,6 +982,22 @@ const POSTJECT_BIN = path.join(ROOT, 'node_modules/postject/dist/cli.js');
 const BANNER = path.join(ROOT, 'scripts/sea/banner.cjs');
 
 /**
+ * 确保 file-viewer 的 Worker/WASM 静态资源存在。
+ * 这些资源约 186MB，不入库（.gitignore 已排除），由 file-viewer-copy-assets 从依赖包生成；
+ * 打包 Web 时若缺失则自动生成，否则产物里的 PDF/Office/压缩包在线预览会不可用。
+ */
+function ensureFileViewerAssets() {
+    const appDir = path.join(ROOT, 'apps/rsm-app');
+    const assetsDir = path.join(appDir, 'public', 'file-viewer');
+    const marker = path.join(assetsDir, 'flyfish-viewer-assets.json');
+    const hasContent = fs.existsSync(assetsDir) && fs.readdirSync(assetsDir).length > 0;
+    if (hasContent && fs.existsSync(marker)) return;
+    warn('未发现 apps/rsm-app/public/file-viewer 资源，自动执行 file-viewer-copy-assets 生成');
+    run('npx --no-install file-viewer-copy-assets ./public/file-viewer', appDir);
+    assertFile(marker, 'file-viewer 静态资源');
+}
+
+/**
  * 构建 manager：产出 unpack/（dist 版）与 binary/（SEA 单文件版）
  */
 async function packageManager() {
@@ -1004,6 +1020,8 @@ async function packageManager() {
 
     log('构建前端 Web（expo export --platform web）');
     run('node scripts/patch-pdfjs.mjs', ROOT);
+    // public/file-viewer 已被 .gitignore 排除，缺失时先自动生成，避免产物里在线预览不可用
+    ensureFileViewerAssets();
     const tmpWeb = path.join(ROOT, '.tmp-package-web');
     // expo export 偶发失败（收尾阶段非 0 退出、或产物不完整），重试一次即可稳定
     const WEB_MAX_ATTEMPTS = 2;
@@ -1027,6 +1045,8 @@ async function packageManager() {
     }
     if (!webOk) throw lastErr;
     assertFile(path.join(tmpWeb, 'index.html'), 'web 构建产物');
+    // expo export 会把 public/ 原样拷进产物，这里确认 file-viewer 资源确实进了 web/
+    assertFile(path.join(tmpWeb, 'file-viewer', 'flyfish-viewer-assets.json'), 'web 产物中的 file-viewer 静态资源');
 
     // ---------- unpack：dist 版 ----------
     log('组装 unpack/（dist 版）');

@@ -12,7 +12,8 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "copy:file-viewer": "file-viewer-copy-assets ./public/file-viewer"
   },
   "dependencies": {
     "@expo/metro-runtime": "~57.0.14",

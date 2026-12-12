@@ -114,6 +114,14 @@ pnpm install
 
 `postinstall` 会自动执行 `scripts/patch-pdfjs.mjs`（给 pdfjs 打补丁，见[踩坑清单](#开发注意事项踩坑清单)第 9 条），**不要跳过**。
 
+Web 端 PDF/Office/压缩包在线预览依赖 `apps/rsm-app/public/file-viewer/` 下的 Worker/WASM 资源（约 186MB）。该目录由 `file-viewer-copy-assets` CLI 从依赖包复制生成，**已加入 `.gitignore` 不入库**，首次拉取代码后需要生成一次：
+
+```bash
+pnpm copy:file-viewer
+```
+
+生成后无需重复执行；升级 `@file-viewer/*` 相关依赖版本后再执行一次即可。
+
 ---
 
 ## 如何启动
@@ -157,6 +165,9 @@ pnpm dev:agent                # 只启 agent
 pnpm dev:all                  # 同时启 agent + manager（turbo）
 pnpm dev:app-web              # 前端 Web（8081）
 pnpm dev:app-android          # 前端 Android（需连真机/模拟器）
+
+# 生成 Web 端文件预览静态资源（首次 clone / 升级 @file-viewer 后执行）
+pnpm copy:file-viewer
 
 # 类型检查（改完代码先跑这个）
 cd apps/rsm-manager && npx tsc --noEmit
@@ -264,6 +275,9 @@ pnpm package:manager -- --force
 ```
 
 产物统一输出到 `out/`。
+
+> `public/file-viewer/`（约 186MB 的预览 Worker/WASM 资源）不入库；`package:manager` 打包 Web 前会自动检查，
+> 缺失时自动执行 `file-viewer-copy-assets` 补齐，并在产物中校验 `web/file-viewer/` 是否存在，无需手动处理。
 
 ### 产物结构
 

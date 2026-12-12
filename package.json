@@ -14,6 +14,7 @@
     "build:app-web": "turbo build:web --filter=@rsm/app",
     "dev:app-web": "pnpm --filter rsm-app run web",
     "dev:app-android": "pnpm --filter rsm-app run android",
+    "copy:file-viewer": "pnpm --filter rsm-app run copy:file-viewer",
     "package:manager": "node scripts/package.mjs manager",
     "package:agent": "node scripts/package.mjs agent",
     "package:app": "node scripts/package.mjs app",
