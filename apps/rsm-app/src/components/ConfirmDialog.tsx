@@ -1,6 +1,8 @@
-import React, {useEffect, useState} from "react";
+import {useEffect, useState} from "react";
 import {Modal, Pressable, View} from "react-native";
 import {Typography} from "heroui-native";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 /** 统一二次确认弹窗的参数 */
 export interface ConfirmState {
@@ -17,6 +19,8 @@ export interface ConfirmState {
  * 调用方只需维护传入的 state，不再使用 Alert.alert / window.confirm。
  */
 export function ConfirmDialog({state, onClose}: {state: ConfirmState | null; onClose: () => void}) {
+    const {t} = useSettings();
+    const {colors} = useAppTheme();
     const [busy, setBusy] = useState(false);
 
     // 关闭后重置处理中状态，避免下次打开残留
@@ -47,33 +51,33 @@ export function ConfirmDialog({state, onClose}: {state: ConfirmState | null; onC
                 if (!busy) onClose();
             }}
         >
-            <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 20}}>
-                <View style={{width: '100%', maxWidth: 400, backgroundColor: '#ffffff', borderRadius: 12, padding: 18, gap: 10}}>
-                    <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>{state?.title}</Typography>
-                    <Typography className="text-gray-600" style={{fontSize: 12, lineHeight: 18}}>{state?.message}</Typography>
+            <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 20}}>
+                <View style={{width: '100%', maxWidth: 400, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 12, padding: 18, gap: 10}}>
+                    <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{state?.title ? t(state.title) : ''}</Typography>
+                    <Typography style={{fontSize: 12, lineHeight: 18, color: colors.textSecondary}}>{state?.message ? t(state.message) : ''}</Typography>
                     <View style={{flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 4}}>
                         <Pressable
                             onPress={() => {
                                 if (!busy) onClose();
                             }}
                             disabled={busy}
-                            style={{height: 30, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f5f8', opacity: busy ? 0.6 : 1}}
+                            style={{height: 30, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, opacity: busy ? 0.6 : 1}}
                         >
-                            <Typography className="text-gray-500" style={{fontSize: 12}}>取消</Typography>
+                            <Typography style={{fontSize: 12, color: colors.textSecondary}}>{t('取消')}</Typography>
                         </Pressable>
                         <Pressable
                             onPress={() => void handleConfirm()}
                             disabled={busy}
                             style={{
                                 height: 30, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center',
-                                backgroundColor: state?.danger ? '#fee2e2' : '#e0ebff', opacity: busy ? 0.6 : 1,
+                                backgroundColor: state?.danger ? colors.dangerSoft : colors.primarySoft, opacity: busy ? 0.6 : 1,
                             }}
                         >
                             <Typography
-                                className={state?.danger ? 'font-medium text-red-600' : 'font-medium text-blue-600'}
-                                style={{fontSize: 12}}
+                                className="font-medium"
+                                style={{fontSize: 12, color: state?.danger ? colors.danger : colors.primary}}
                             >
-                                {busy ? '处理中...' : (state?.confirmText || '确认')}
+                                {busy ? t('处理中...') : t(state?.confirmText || '确认')}
                             </Typography>
                         </Pressable>
                     </View>

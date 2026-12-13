@@ -9,8 +9,7 @@ import {
     ICpuGeneralInfo, ICpuUsageInfo, IDiskDynamicInfo, IDiskGeneralInfo, IDiskUsageInfo, IGpuDynamicInfo,
     IHardwareGeneralInfo, IMemDynamicInfo, IMemGeneralInfo, IMemUsageInfo, IMonitorSnapshot, INetworkGeneralInfo,
     InetworkDynamicInfo, INetworkUsageInfo, IStaticInfo,
-    IOSGeneralInfo,
-    SystemGeneralInfo
+    IOSGeneralInfo
 } from "@rsm/shared-all";
 import {DockerService} from "./DockerService.js";
 

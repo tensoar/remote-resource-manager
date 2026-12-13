@@ -1,6 +1,8 @@
 import React from "react";
 import {Pressable} from "react-native";
 import {Typography} from "heroui-native";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 type ButtonVariant = 'primary' | 'soft' | 'outline' | 'ghost' | 'danger' | 'danger-soft';
 type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
@@ -28,6 +30,8 @@ export default function AppButton({
     className = '',
     children,
 }: AppButtonProps) {
+    const {t} = useSettings();
+    const {colors, isDark} = useAppTheme();
     const sizeClass = size === 'xs' ? 'px-2'
         : size === 'sm' ? 'px-3'
         : size === 'lg' ? 'px-5'
@@ -35,42 +39,41 @@ export default function AppButton({
     const sizeHeight = size === 'xs' ? 26 : size === 'sm' ? 30 : size === 'lg' ? 42 : 36;
     const baseClass = 'flex-row items-center justify-center rounded-lg';
 
-    const variantClass = {
-        primary: 'bg-blue-500',
-        soft: 'bg-blue-50',
-        outline: 'border border-gray-300 bg-white',
-        ghost: 'bg-transparent',
-        danger: 'bg-red-500',
-        'danger-soft': 'bg-red-50',
-    }[variant];
-
-    const textColorClass = {
-        primary: 'text-white',
-        soft: 'text-blue-600',
-        outline: 'text-gray-700',
-        ghost: 'text-gray-600',
-        danger: 'text-white',
-        'danger-soft': 'text-red-600',
+    const onPrimary = isDark ? '#0b1220' : '#ffffff';
+    const variantStyle = {
+        primary: {backgroundColor: colors.primary, borderColor: colors.primary, color: onPrimary},
+        soft: {backgroundColor: colors.primarySoft, borderColor: colors.primarySoft, color: colors.primary},
+        outline: {backgroundColor: colors.card, borderColor: colors.borderStrong, color: colors.textSecondary},
+        ghost: {backgroundColor: 'transparent', borderColor: 'transparent', color: colors.textSecondary},
+        danger: {backgroundColor: colors.danger, borderColor: colors.danger, color: '#ffffff'},
+        'danger-soft': {backgroundColor: colors.dangerSoft, borderColor: colors.dangerSoft, color: colors.danger},
     }[variant];
 
     const textSizeClass = size === 'xs' ? 'text-[11px]' : size === 'sm' ? 'text-xs' : 'text-sm';
+    const content = typeof children === 'string'
+        ? <Typography className={`${textSizeClass} font-medium`} style={{color: variantStyle.color}}>
+            {t(children)}
+        </Typography>
+        : React.Children.map(children, child => {
+            if (React.isValidElement<{color?: string}>(child) && child.props.color == null) {
+                return React.cloneElement(child, {color: variantStyle.color});
+            }
+            return child;
+        });
 
     return (
         <Pressable
             onPress={isDisabled ? undefined : onPress}
-            className={`${baseClass} ${sizeClass} ${variantClass} ${isDisabled ? 'opacity-40' : ''} ${className}`}
+            className={`${baseClass} ${sizeClass} ${isDisabled ? 'opacity-40' : ''} ${className}`}
             style={({pressed}) => ({
                 height: sizeHeight,
+                borderWidth: variant === 'outline' ? 1 : 0,
+                backgroundColor: variantStyle.backgroundColor,
+                borderColor: variantStyle.borderColor,
                 opacity: pressed && !isDisabled ? 0.75 : 1,
             })}
         >
-            {typeof children === 'string' ? (
-                <Typography className={`${textSizeClass} font-medium ${textColorClass}`}>
-                    {children}
-                </Typography>
-            ) : (
-                children
-            )}
+            {content}
         </Pressable>
     );
 }

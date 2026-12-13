@@ -1,8 +1,10 @@
-import React, {useEffect, useRef, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {Animated, Platform, Pressable, View} from "react-native";
 import {Typography} from "heroui-native";
 import {CircleAlert, Info, TriangleAlert, X} from "lucide-react-native";
 import {MessageHub, type MessagePayload} from "@/util";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 type ToastLevel = 'info' | 'warning' | 'error';
 
@@ -13,10 +15,10 @@ interface ToastItem {
     durationSec: number;
 }
 
-const LEVEL_STYLE: Record<ToastLevel, { color: string; icon: typeof Info }> = {
-    info: {color: '#2563eb', icon: Info},
-    warning: {color: '#d97706', icon: TriangleAlert},
-    error: {color: '#dc2626', icon: CircleAlert},
+const LEVEL_ICON: Record<ToastLevel, typeof Info> = {
+    info: Info,
+    warning: TriangleAlert,
+    error: CircleAlert,
 };
 
 /**
@@ -61,12 +63,15 @@ export function ToastHost() {
 }
 
 function ToastCard({item, onClose}: {item: ToastItem; onClose: () => void}) {
+    const {t} = useSettings();
+    const {colors} = useAppTheme();
     const opacity = useRef(new Animated.Value(0)).current;
     const translateY = useRef(new Animated.Value(10)).current;
     // 关闭回调放进 ref，避免父组件每次渲染都重置定时器
     const onCloseRef = useRef(onClose);
     onCloseRef.current = onClose;
-    const {color, icon: Icon} = LEVEL_STYLE[item.level] ?? LEVEL_STYLE.info;
+    const Icon = LEVEL_ICON[item.level] ?? LEVEL_ICON.info;
+    const color = item.level === 'error' ? colors.danger : item.level === 'warning' ? colors.warning : colors.primary;
 
     useEffect(() => {
         // RNW 不支持 native driver，Web 上关闭避免告警
@@ -91,16 +96,16 @@ function ToastCard({item, onClose}: {item: ToastItem; onClose: () => void}) {
                 width: '100%', maxWidth: 480,
                 flexDirection: 'row', alignItems: 'center', gap: 8,
                 paddingVertical: 10, paddingHorizontal: 12,
-                backgroundColor: '#ffffff', borderRadius: 10,
-                borderWidth: 1, borderColor: '#eef0f3',
+                backgroundColor: colors.card, borderRadius: 10,
+                borderWidth: 1, borderColor: colors.border,
                 shadowColor: '#0f172a', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: {width: 0, height: 4},
                 elevation: 6,
             }}
         >
             <Icon size={16} color={color} />
-            <Typography className="text-gray-700" style={{fontSize: 12, lineHeight: 18, flex: 1}}>{item.message}</Typography>
+            <Typography style={{fontSize: 12, lineHeight: 18, flex: 1, color: colors.text}}>{t(item.message)}</Typography>
             <Pressable onPress={onClose} hitSlop={8} style={{padding: 2}}>
-                <X size={14} color="#94a3b8" />
+                <X size={14} color={colors.textFaint} />
             </Pressable>
         </Animated.View>
     );

@@ -1,7 +1,7 @@
 import axios, {AxiosInstance, AxiosRequestConfig, AxiosResponse, HttpStatusCode} from "axios";
 import { MessageHub } from "@/util";
-import {ApiInfo} from "@/rest/types";
 import {R} from "@rsm/shared-all";
+import {translateRuntime as T} from "@/i18n";
 
 // type Body<T=any> = {
 //     code: number,
@@ -34,7 +34,7 @@ const ApiSuccessCode = 1000;
 //     return config;
 // }
 
-export class AxiosWrapper<T extends AxiosResponse<any>> {
+export class AxiosWrapper {
     static createInstance(config: AxiosRequestConfig<any>, tokenProvider?: () => string | null) {
         const instance = axios.create(config);
         if (tokenProvider) {
@@ -62,7 +62,6 @@ class CustomizedAxiosInstance {
     }
 
     private extraStatusCode(resp: AxiosResponse<R<any>>): number {
-        const respData = resp.data ;
         return resp.status ||  0;
     }
 
@@ -76,7 +75,7 @@ class CustomizedAxiosInstance {
         const respData = resp.data;
         const statusCode = this.extraStatusCode(resp);
         if (this.isHttpStatusCodeError(statusCode)) {
-            let errText = `调用远程接口(${resp.config.url})错误`;
+            let errText = T('调用远程接口({url})错误', {url: String(resp.config.url)});
             if (resp.statusText) {
                 errText = resp.statusText;
             }
@@ -86,16 +85,16 @@ class CustomizedAxiosInstance {
             if (this.needLogout(statusCode)) {
                 // 只发出登出动作，错误提示统一交给调用方，避免重复弹框
                 MessageHub.emitAction('logout');
-                return R.fail("登录已失效，请重新登录");
+                return R.fail(T("登录已失效，请重新登录"));
             }
             return R.fail(errText);
         }
         if (!respData) {
-            return R.fail("远程调用失败,无有效返回,请检查网络连接");
+            return R.fail(T("远程调用失败,无有效返回,请检查网络连接"));
         }
         if (respData.code !== ApiSuccessCode && this.needLogout(respData.code)) {
             MessageHub.emitAction('logout');
-            return R.fail("登录已失效，请重新登录");
+            return R.fail(T("登录已失效，请重新登录"));
         }
         return new R(respData.code, respData.data, respData.msg);
     }
@@ -107,34 +106,7 @@ class CustomizedAxiosInstance {
         } catch(e) {
             console.log(e);
             // MessageHub.emitNotifier('error', "接口请求失败,请检查网络连接");
-            return R.fail("接口请求失败,请检查网络连接");
-        }
-    }
-
-    async put<P, T>(url: string, data: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
-        try {
-            const resp = await this.instance.put<R<T>>(url, data, config);
-            return this.extractBody<T>(resp);
-        } catch(e) {
-            console.log(e);
-            return R.fail("接口请求失败,请检查网络连接");
-        }
-    }
-
-    async delete<P, T>(url: string, params: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
-        try {
-            let conf: AxiosRequestConfig = {}
-            if (config) {
-                conf = config;
-            }
-            if (params) {
-                conf.params = params;
-            }
-            const resp = await this.instance.delete<R<T>>(url, conf);
-            return this.extractBody<T>(resp);
-        } catch(e) {
-            console.log(e);
-            return R.fail("接口请求失败,请检查网络连接");
+            return R.fail(T("接口请求失败,请检查网络连接"));
         }
     }
 
@@ -151,17 +123,7 @@ class CustomizedAxiosInstance {
             return this.extractBody<T>(resp);
         } catch(e) {
             console.log(e);
-            return R.fail("接口请求失败,请检查网络连接");
-        }
-    }
-
-    async request<P, T>(apiInfo: ApiInfo, params: P | null = null, config?: AxiosRequestConfig<P, T>): Promise<R<T | null>> {
-        switch (apiInfo.method) {
-            case 'GET': return this.get(apiInfo.path, params, config);
-            case 'POST': return this.post(apiInfo.path, params, config);
-            case 'PUT': return this.put(apiInfo.path, params, config);
-            case 'DELETE': return this.delete(apiInfo.path, params, config);
-            default: return R.fail("不支持的请求类型");
+            return R.fail(T("接口请求失败,请检查网络连接"));
         }
     }
 }

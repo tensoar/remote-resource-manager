@@ -42,7 +42,7 @@ export class ReporterService implements OnModuleInit, OnModuleDestroy {
     async onModuleInit() {
         // 静态信息（含 SMART）不在这里采集：注册成功后的首次上报时才采集并上送，
         // 之后由 SystemInfoService 每 30 分钟自动刷新一次。
-        this.intervalMs = (config.manager.reportIntervalSec || 3) * 1000;
+        this.intervalMs = (config.manager.reportIntervalSec || 2) * 1000;
         // 延迟 2 秒启动，避免与 Nest 初始化阶段竞争
         this.schedule(2000);
         this.logger.log(`reporter started, interval=${this.intervalMs / 1000}s, target=${this.managerUrl}`);

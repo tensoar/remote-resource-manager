@@ -1,4 +1,3 @@
-import React from "react";
 import {View} from "react-native";
 import FileViewer from "@file-viewer/react";
 import standardRenderers, {mergeFullAssetOptions} from "@file-viewer/preset-standard";

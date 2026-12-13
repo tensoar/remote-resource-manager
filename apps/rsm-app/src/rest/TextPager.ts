@@ -10,6 +10,7 @@ import {
     pageFromBytes,
     type TextPage,
 } from "@/util/textPaging";
+import {translateRuntime as T} from "@/i18n";
 
 export {LARGE_TEXT_MAX_BYTES, LARGE_TEXT_PREVIEW_BYTES, TEXT_PAGE_BYTES};
 export type {TextPage};
@@ -60,7 +61,7 @@ export async function createTextPager(agentId: number, path: string, size: numbe
                     const buffer = await blob.slice(start, end).arrayBuffer();
                     return {ok: true, page: pageFromBytes(total, start, new Uint8Array(buffer))};
                 } catch (e: any) {
-                    return {ok: false, msg: e?.message || "读取失败"};
+                    return {ok: false, msg: e?.message || T("读取失败")};
                 }
             },
         };
@@ -85,7 +86,7 @@ export async function createTextPager(agentId: number, path: string, size: numbe
                 });
                 return {ok: true, page: pageFromBytes(total, start, decodeBase64Bytes(base64))};
             } catch (e: any) {
-                return {ok: false, msg: e?.message || "读取失败"};
+                return {ok: false, msg: e?.message || T("读取失败")};
             }
         },
     };

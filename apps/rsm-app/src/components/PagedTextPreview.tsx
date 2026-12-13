@@ -1,9 +1,11 @@
-import React, {useCallback, useEffect, useMemo, useState} from "react";
+import {useCallback, useEffect, useMemo, useState} from "react";
 import {FlatList, ScrollView, Text, useWindowDimensions, View} from "react-native";
 import {Typography} from "heroui-native";
 import {formatBytes} from "@rsm/shared-all";
 import AppButton from "@/components/AppButton";
 import {createTextPager, TEXT_PAGE_BYTES, type TextPage, type TextPager} from "@/rest";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 const LINE_HEIGHT = 18;
 /** 单字符近似宽度（12px 等宽字体），用于横向滚动宽度 */
@@ -18,6 +20,8 @@ export default function PagedTextPreview({agentId, filePath, size}: {
     filePath: string;
     size: number;
 }) {
+    const {t} = useSettings();
+    const {colors} = useAppTheme();
     const {height: windowHeight} = useWindowDimensions();
     const bodyHeight = Math.min(460, Math.max(260, Math.round(windowHeight * 0.55)));
     const listHeight = Math.max(180, bodyHeight - 78);
@@ -42,7 +46,7 @@ export default function PagedTextPreview({agentId, filePath, size}: {
             const nextPager = await createTextPager(agentId, filePath, size);
             if (!alive) return;
             if (!nextPager) {
-                setError("无法打开文件，请重试或下载后查看");
+                setError(t("无法打开文件，请重试或下载后查看"));
                 setLoading(false);
                 return;
             }
@@ -52,7 +56,7 @@ export default function PagedTextPreview({agentId, filePath, size}: {
             if (result.ok && result.page) {
                 setPage(result.page);
             } else {
-                setError(result.msg || "读取失败");
+                setError(result.msg ? t(result.msg) : t("读取失败"));
             }
             setLoading(false);
         })();
@@ -69,10 +73,10 @@ export default function PagedTextPreview({agentId, filePath, size}: {
         if (result.ok && result.page) {
             setPage(result.page);
         } else {
-            setError(result.msg || "读取失败");
+            setError(result.msg ? t(result.msg) : t("读取失败"));
         }
         setLoading(false);
-    }, [pager]);
+    }, [pager, t]);
 
     const total = pager?.total ?? size;
     const canPrev = index > 0;
@@ -112,37 +116,39 @@ export default function PagedTextPreview({agentId, filePath, size}: {
     return (
         <View style={{height: bodyHeight, gap: 8}}>
             <View style={{flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap"}}>
-                <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 16}}>
+                <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textSecondary}}>
                     {page
                         ? `${formatBytes(page.start, 1)} ~ ${formatBytes(page.end, 1)} / ${formatBytes(total, 1)}`
-                        : `共 ${formatBytes(total, 1)}`}
+                        : t('共 {size}', {size: formatBytes(total, 1)})}
                 </Typography>
                 <View style={{flex: 1}} />
                 <AppButton size="xs" variant="soft" isDisabled={!canPrev || loading} onPress={goPrev}>
-                    上一页
+                    {t('上一页')}
                 </AppButton>
                 <AppButton size="xs" variant="soft" isDisabled={!canNext || loading} onPress={goNext}>
-                    下一页
+                    {t('下一页')}
                 </AppButton>
                 <AppButton size="xs" variant="soft" isDisabled={(index === 0 && page?.start === 0) || loading} onPress={goFirst}>
-                    回到开头
+                    {t('回到开头')}
                 </AppButton>
             </View>
 
-            <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                大文件分页预览，每页约 {Math.round(TEXT_PAGE_BYTES / 1024)} KB；长行可左右滑动，完整内容请下载或用系统应用打开。
+            <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>
+                {t('大文件分页预览，每页约 {pageSize} KB；长行可左右滑动，完整内容请下载或用系统应用打开。', {
+                    pageSize: Math.round(TEXT_PAGE_BYTES / 1024),
+                })}
             </Typography>
 
-            <View style={{height: listHeight, borderWidth: 1, borderColor: "#eef1f5", borderRadius: 8, overflow: "hidden"}}>
+            <View style={{height: listHeight, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, overflow: "hidden", backgroundColor: colors.codeBackground}}>
                 {loading ? (
                     <View style={{flex: 1, alignItems: "center", justifyContent: "center"}}>
-                        <Typography className="text-gray-400" style={{fontSize: 12}}>加载中...</Typography>
+                        <Typography style={{fontSize: 12, color: colors.codeText}}>{t('加载中...')}</Typography>
                     </View>
                 ) : error ? (
                     <View style={{flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 12}}>
-                        <Typography className="text-gray-500" style={{fontSize: 12, textAlign: "center"}}>{error}</Typography>
+                        <Typography style={{fontSize: 12, textAlign: "center", color: colors.codeText}}>{error}</Typography>
                         <AppButton size="xs" variant="soft" onPress={() => setReloadKey(k => k + 1)}>
-                            重试
+                            {t('重试')}
                         </AppButton>
                     </View>
                 ) : (
@@ -163,7 +169,7 @@ export default function PagedTextPreview({agentId, filePath, size}: {
                                         fontSize: 12,
                                         lineHeight: LINE_HEIGHT,
                                         fontFamily: "monospace",
-                                        color: "#334155",
+                                        color: colors.codeText,
                                     }}
                                 >
                                     {item || " "}

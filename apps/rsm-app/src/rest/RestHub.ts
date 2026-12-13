@@ -2,12 +2,9 @@ import { AxiosWrapper } from "./AxiosWrapper";
 import { AuthStorage } from "./AuthStorage";
 import { ServerConfig } from "./ServerConfig";
 import { encryptLoginSecret, type LoginChallenge } from "@/util/passwordEncrypt";
+import {translateRuntime as T} from "@/i18n";
 import {
-    IAgent, IHardwareGeneralInfo, ICpuUsageInfo, IMemUsageInfo, IDiskUsageInfo,
-    INetworkUsageInfo, IDockerServiceInfo, IDockerContainerInfo, IHistoryQuery, IHistoryResult,
-    IMonitorSnapshot, ILatestSnapshot,
-    IOSGeneralInfo, ICpuGeneralInfo, IMemGeneralInfo, IDiskGeneralInfo,
-    R,
+    IAgent, IHistoryQuery, IHistoryResult, ILatestSnapshot, R,
 } from "@rsm/shared-all";
 
 export interface IAuthUser {
@@ -76,7 +73,7 @@ export class RestHub {
     static async login(username: string, password: string) {
         const encryptedPassword = await this.encryptSecretForRequest(password);
         if (!encryptedPassword) {
-            return R.fail("获取登录加密密钥失败，请稍后重试");
+            return R.fail(T("获取登录加密密钥失败，请稍后重试"));
         }
         return this.instance.post<{username: string; encryptedPassword: string}, IAuthResult>("/api/auth/login", {username, encryptedPassword}, {
             baseURL: RestHub.getBaseURL(),
@@ -86,7 +83,7 @@ export class RestHub {
     static async setup(username: string, password: string, email?: string) {
         const encryptedPassword = await this.encryptSecretForRequest(password);
         if (!encryptedPassword) {
-            return R.fail("获取登录加密密钥失败，请稍后重试");
+            return R.fail(T("获取登录加密密钥失败，请稍后重试"));
         }
         return this.instance.post<{username: string; encryptedPassword: string; email?: string}, IAuthResult>("/api/auth/setup", {username, encryptedPassword, email}, {
             baseURL: RestHub.getBaseURL(),
@@ -106,7 +103,7 @@ export class RestHub {
             this.encryptSecretForRequest(newPassword),
         ]);
         if (!encryptedOldPassword || !encryptedNewPassword) {
-            return R.fail("获取登录加密密钥失败，请稍后重试");
+            return R.fail(T("获取登录加密密钥失败，请稍后重试"));
         }
         return this.instance.post<{encryptedOldPassword: string; encryptedNewPassword: string}, boolean>("/api/auth/changePassword", {
             encryptedOldPassword,
@@ -169,56 +166,6 @@ export class RestHub {
         });
     }
 
-    /** 获取 agent 完整快照（直接经代理请求 agent，用于兜底/调试） */
-    static async getAgentSnapshot(agentId: number) {
-        return this.instance.get<null, IMonitorSnapshot>("/agent/api/collectSnapshot", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentCpuUsage(agentId: number) {
-        return this.instance.get<null, ICpuUsageInfo>("/agent/api/getCpuUsageInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentMemUsage(agentId: number) {
-        return this.instance.get<null, IMemUsageInfo>("/agent/api/getMemUsageInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentDiskUsage(agentId: number) {
-        return this.instance.get<null, IDiskUsageInfo>("/agent/api/getDiskUsageInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentNetworkUsage(agentId: number) {
-        return this.instance.get<null, INetworkUsageInfo[]>("/agent/api/getNetworkUsageInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentDockerServiceInfo(agentId: number) {
-        return this.instance.get<null, IDockerServiceInfo>("/agent/api/getDockerServiceInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentContainers(agentId: number) {
-        return this.instance.get<null, IDockerContainerInfo[]>("/agent/api/getContainers", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
     /** 启动容器 */
     static async startAgentContainer(agentId: number, id: string) {
         return this.instance.post<null, boolean>(`/agent/api/containers/start?id=${encodeURIComponent(id)}`, null, {
@@ -253,41 +200,6 @@ export class RestHub {
             ...this.agentHeaders(agentId),
             baseURL: RestHub.getBaseURL(),
             timeout: 30_000,
-        });
-    }
-
-    static async getAgentHardwareGeneralInfo(agentId: number) {
-        return this.instance.get<null, IHardwareGeneralInfo>("/agent/api/getHardwareGeneralInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentOsGeneralInfo(agentId: number) {
-        return this.instance.get<null, IOSGeneralInfo>("/agent/api/getOsGeneralInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentCpuGeneralInfo(agentId: number) {
-        return this.instance.get<null, ICpuGeneralInfo>("/agent/api/getCpuGeneralInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentMemGeneralInfo(agentId: number) {
-        return this.instance.get<null, IMemGeneralInfo[]>("/agent/api/getMemGeneralInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
-        });
-    }
-
-    static async getAgentDiskGeneralInfo(agentId: number) {
-        return this.instance.get<null, IDiskGeneralInfo>("/agent/api/getDiskGeneralInfo", null, {
-            ...this.agentHeaders(agentId),
-            baseURL: RestHub.getBaseURL(),
         });
     }
 

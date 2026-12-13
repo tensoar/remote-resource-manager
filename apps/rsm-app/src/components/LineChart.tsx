@@ -3,6 +3,8 @@ import {Pressable, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, 
 import Svg, {Line, Path, Text as SvgText, Defs, LinearGradient, Stop, Circle} from "react-native-svg";
 import {ChevronLeft, ChevronRight} from "lucide-react-native";
 import {formatClockTime, formatDateTimeShort} from "@rsm/shared-all";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 export interface ChartSeries {
     name: string;
@@ -41,6 +43,8 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     const wrapRef = useRef<View>(null);
     const originX = useRef(0);
     const {height: windowHeight} = useWindowDimensions();
+    const {t} = useSettings();
+    const {colors, isDark} = useAppTheme();
 
     const W = boxWidth > 0 ? boxWidth : 600;
     const innerW = Math.max(10, W - PAD.l - PAD.r);
@@ -144,7 +148,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     if (series.length === 0 || paths.length === 0 || times.length === 0) {
         return (
             <View style={{height, alignItems: 'center', justifyContent: 'center'}}>
-                <Text className="text-xs text-gray-400">暂无数据</Text>
+                <Text className="text-xs" style={{color: colors.textMuted}}>{t('暂无数据')}</Text>
             </View>
         );
     }
@@ -199,9 +203,9 @@ export default function LineChart({series, height = 200, showLegend = true, fill
         >
             <View style={{flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 6, minWidth: 0}}>
                 <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: it.color, marginRight: 5}} />
-                <Text className="text-[12px] text-gray-500" numberOfLines={1}>{it.name}</Text>
+                <Text className="text-[12px]" style={{color: colors.textSecondary}} numberOfLines={1}>{it.name}</Text>
             </View>
-            <Text className="text-[12px] font-medium text-gray-800">{fmtVal(it.value)}{unit}</Text>
+            <Text className="text-[12px] font-medium" style={{color: colors.text}}>{fmtVal(it.value)}{unit}</Text>
         </View>
     );
 
@@ -214,7 +218,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
     return (
         <View style={{width: '100%', overflow: 'visible'}}>
             {showLegend && (
-                <LegendRow series={series} latest={latest} unit={unit} />
+                <LegendRow series={series} latest={latest} unit={unit} colors={colors} />
             )}
 
             <View
@@ -238,8 +242,8 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                         const y = PAD.t + (1 - (v - yMin) / (yMax - yMin || 1)) * innerH;
                         return (
                             <React.Fragment key={`gy-${i}`}>
-                                <Line x1={PAD.l} y1={y} x2={PAD.l + innerW} y2={y} stroke="#e8eaed" strokeWidth={1} strokeDasharray="3 3" />
-                                <SvgText x={PAD.l - 5} y={y + 4} fontSize={12} fill="#4b5563" textAnchor="end">
+                                <Line x1={PAD.l} y1={y} x2={PAD.l + innerW} y2={y} stroke={colors.chartGrid} strokeWidth={1} strokeDasharray="3 3" />
+                                <SvgText x={PAD.l - 5} y={y + 4} fontSize={12} fill={colors.chartAxis} textAnchor="end">
                                     {fmtVal(v)}
                                 </SvgText>
                             </React.Fragment>
@@ -247,8 +251,8 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                     })}
 
                     {/* Y 轴线 / X 轴线 */}
-                    <Line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={PAD.t + innerH} stroke="#d4d8de" strokeWidth={1} />
-                    <Line x1={PAD.l} y1={PAD.t + innerH} x2={PAD.l + innerW} y2={PAD.t + innerH} stroke="#d4d8de" strokeWidth={1} />
+                    <Line x1={PAD.l} y1={PAD.t} x2={PAD.l} y2={PAD.t + innerH} stroke={colors.borderStrong} strokeWidth={1} />
+                    <Line x1={PAD.l} y1={PAD.t + innerH} x2={PAD.l + innerW} y2={PAD.t + innerH} stroke={colors.borderStrong} strokeWidth={1} />
 
                     {/* 面积填充 */}
                     {areas.map((a, idx) => (
@@ -267,7 +271,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             x={tsToX(t.ts)}
                             y={height - 5}
                             fontSize={12}
-                            fill="#4b5563"
+                            fill={colors.chartAxis}
                             textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
                         >
                             {formatTick(t.ts)}
@@ -277,12 +281,12 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                     {/* 悬停竖线与数据点 */}
                     {activeTs != null && (
                         <>
-                            <Line x1={activeX} y1={PAD.t} x2={activeX} y2={PAD.t + innerH} stroke="#9aa3b0" strokeWidth={1} strokeDasharray="3 3" />
+                            <Line x1={activeX} y1={PAD.t} x2={activeX} y2={PAD.t + innerH} stroke={colors.chartAxis} strokeWidth={1} strokeDasharray="3 3" />
                             {shownItems.map(it => {
                                 const s = series.find(x => x.name === it.name);
                                 const p = s?.points.find(pt => pt.ts === activeTs);
                                 if (!p) return null;
-                                return <Circle key={`pt-${it.name}`} cx={activeX} cy={valToY(p.value)} r={3.2} fill="#fff" stroke={it.color} strokeWidth={2} />;
+                                return <Circle key={`pt-${it.name}`} cx={activeX} cy={valToY(p.value)} r={3.2} fill={colors.card} stroke={it.color} strokeWidth={2} />;
                             })}
                         </>
                     )}
@@ -304,21 +308,21 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             left: tooltipLeft,
                             top: tipTop,
                             width: tipWidth,
-                            backgroundColor: '#ffffff',
+                            backgroundColor: colors.card,
                             borderRadius: 8,
                             borderWidth: 1,
-                            borderColor: '#e5e7eb',
+                            borderColor: colors.borderStrong,
                             paddingHorizontal: 10,
                             paddingVertical: 8,
-                            shadowColor: '#0f172a',
-                            shadowOpacity: 0.12,
+                            shadowColor: '#000000',
+                            shadowOpacity: isDark ? 0.35 : 0.12,
                             shadowRadius: 8,
                             shadowOffset: {width: 0, height: 3},
                             zIndex: 30,
                             elevation: 30,
                         }}
                     >
-                        <Text className="text-[12px] text-gray-400" style={{height: TIP_HEADER_H - 6, lineHeight: 18}}>
+                        <Text className="text-[12px]" style={{color: colors.textMuted, height: TIP_HEADER_H - 6, lineHeight: 18}}>
                             {formatTick(activeTs)}
                         </Text>
                         <View style={{flexDirection: 'row', gap: twoColumns ? 16 : 0}}>
@@ -332,7 +336,7 @@ export default function LineChart({series, height = 200, showLegend = true, fill
                             )}
                         </View>
                         {restCount > 0 && (
-                            <Text className="text-[11px] text-gray-400" style={{marginTop: 2}}>其余 {restCount} 项</Text>
+                            <Text className="text-[11px]" style={{color: colors.textMuted, marginTop: 2}}>{t('其余 {count} 项', {count: restCount})}</Text>
                         )}
                     </View>
                 )}
@@ -344,7 +348,12 @@ export default function LineChart({series, height = 200, showLegend = true, fill
 /**
  * 单行图例：超出宽度时用左右箭头横向滚动。
  */
-function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Record<string, number>; unit: string}) {
+function LegendRow({series, latest, unit, colors}: {
+    series: ChartSeries[];
+    latest: Record<string, number>;
+    unit: string;
+    colors: ReturnType<typeof useAppTheme>['colors'];
+}) {
     const scrollRef = useRef<ScrollView>(null);
     const [scrollX, setScrollX] = useState(0);
     const [contentW, setContentW] = useState(0);
@@ -373,7 +382,7 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
                 className="items-center justify-center"
                 style={{width: 24, height: 22, opacity: canLeft ? 1 : 0.25}}
             >
-                <ChevronLeft size={15} color="#6b7280" />
+                <ChevronLeft size={15} color={colors.textMuted} />
             </Pressable>
 
             <ScrollView
@@ -390,7 +399,7 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
                     {series.map(s => (
                         <View key={s.name} className="flex-row items-center" style={{height: 22}}>
                             <View style={{width: 8, height: 8, borderRadius: 4, backgroundColor: s.color, marginRight: 5}} />
-                            <Text className="text-[12px] text-gray-600">
+                            <Text className="text-[12px]" style={{color: colors.textSecondary}}>
                                 {s.name}{latest[s.name] !== undefined ? ` ${fmtVal(latest[s.name])}${unit}` : ''}
                             </Text>
                         </View>
@@ -404,7 +413,7 @@ function LegendRow({series, latest, unit}: {series: ChartSeries[]; latest: Recor
                 className="items-center justify-center"
                 style={{width: 24, height: 22, opacity: canRight ? 1 : 0.25}}
             >
-                <ChevronRight size={15} color="#6b7280" />
+                <ChevronRight size={15} color={colors.textMuted} />
             </Pressable>
         </View>
     );

@@ -4,7 +4,6 @@ import { InjectUser } from "@rsm/shared-backend";
 import { R, IHistoryQuery } from "@rsm/shared-all";
 import type { MetricType } from "@rsm/shared-all";
 import {Agent} from "../entity/Agent.js";
-import {UserService} from "../service/UserService.js";
 import {AgentService} from "../service/AgentService.js";
 import {MonitorService} from "../service/MonitorService.js";
 import {SettingService} from "../service/SettingService.js";
@@ -13,7 +12,6 @@ import {AgentPresenceService} from "../service/AgentPresenceService.js";
 @Controller('/api/manager')
 export class ManagerController {
     constructor(
-        @Inject(UserService) private readonly userService: UserService,
         @Inject(AgentService) private readonly agentService: AgentService,
         @Inject(MonitorService) private readonly monitorService: MonitorService,
         @Inject(SettingService) private readonly settingService: SettingService,

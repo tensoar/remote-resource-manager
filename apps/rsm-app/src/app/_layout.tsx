@@ -8,6 +8,7 @@ import {AgentProvider} from "@/hooks/useAgent";
 import {MonitorWindowProvider} from "@/hooks/useMonitorWindow";
 import {SettingsProvider} from "@/hooks/useSettings";
 import {AuthProvider, useAuth} from "@/hooks/useAuth";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 import "../global.css";
 
@@ -30,6 +31,12 @@ function AuthGate(): null {
     return null;
 }
 
+/** 状态栏图标随主题切换，避免深色背景上仍为深色图标 */
+function ThemedStatusBar() {
+    const {isDark} = useAppTheme();
+    return <StatusBar style={isDark ? "light" : "dark"} />;
+}
+
 export default function RootLayout(): JSX.Element {
     return (
         <GestureHandlerRootView style={{flex: 1}}>
@@ -43,7 +50,7 @@ export default function RootLayout(): JSX.Element {
                                     <Stack.Screen name="login"/>
                                     <Stack.Screen name="(tabs)"/>
                                 </Stack>
-                                <StatusBar style="auto"/>
+                                <ThemedStatusBar />
                             </MonitorWindowProvider>
                         </SettingsProvider>
                     </AgentProvider>

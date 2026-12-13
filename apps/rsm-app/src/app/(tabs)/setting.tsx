@@ -20,10 +20,11 @@ import {WINDOW_OPTIONS} from "@/hooks/useMonitorHistory";
 import {RestHub, IAgentCredentialDraft} from "@/rest";
 import {MessageHub} from "@/util";
 import {IAgent} from "@rsm/shared-all";
-import {Copy, Fingerprint, LogOut, Pencil, Plus, Power, PowerOff, Server, Settings as SettingsIcon, Trash2, User, X, SlidersHorizontal, type LucideIcon} from "lucide-react-native";
+import {Copy, Fingerprint, LogOut, Pencil, Plus, Power, PowerOff, Server, Settings as SettingsIcon, Trash2, User, X, SlidersHorizontal, Palette, Sun, Moon, Monitor as MonitorIcon, type LucideIcon} from "lucide-react-native";
 import {ActionMenu, RowMenuButton} from "@/components/ActionMenu";
 import {ConfirmDialog, type ConfirmState} from "@/components/ConfirmDialog";
 import {useAuth} from "@/hooks/useAuth";
+import {useAppTheme} from "@/theme/useAppTheme";
 
 interface AgentForm {
     name: string;
@@ -47,7 +48,8 @@ const SETTING_TABS: {key: SettingTabKey; label: string; icon: LucideIcon}[] = [
 ];
 
 function SettingsDivider() {
-    return <View style={{height: 1, backgroundColor: '#eef1f5', marginHorizontal: 16}} />;
+    const {colors} = useAppTheme();
+    return <View style={{height: 1, backgroundColor: colors.divider, marginHorizontal: 16}} />;
 }
 
 const CLIENT_COLUMNS = [
@@ -67,9 +69,10 @@ function clientCellStyle(width: number, grow: number) {
 }
 
 function ClientHeaderCell({width, grow = 0, children}: {width: number; grow?: number; children: React.ReactNode}) {
+    const {colors} = useAppTheme();
     return (
         <View style={{...clientCellStyle(width, grow), paddingHorizontal: 10, justifyContent: 'center'}}>
-            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 15}}>{children}</Typography>
+            <Typography style={{fontSize: 11, lineHeight: 15, color: colors.textMuted}}>{children}</Typography>
         </View>
     );
 }
@@ -82,19 +85,22 @@ function ClientCell({width, grow = 0, children}: {width: number; grow?: number; 
     );
 }
 
-function StatusBadge({active, label, activeColor = '#16a34a'}: {active: boolean; label: string; activeColor?: string}) {
+function StatusBadge({active, label, activeColor}: {active: boolean; label: string; activeColor?: string}) {
+    const {colors} = useAppTheme();
+    const dotColor = activeColor ?? colors.success;
     return (
         <View style={{flexDirection: 'row', alignItems: 'center', gap: 5}}>
-            <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: active ? activeColor : '#cbd5e1'}} />
-            <Typography className="text-gray-600" style={{fontSize: 11, lineHeight: 15}}>{label}</Typography>
+            <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: active ? dotColor : colors.textFaint}} />
+            <Typography style={{fontSize: 11, lineHeight: 15, color: colors.textSecondary}}>{label}</Typography>
         </View>
     );
 }
 
-function TableAction({title, color, onPress, children}: {
-    title: string; color: string; onPress: () => void; children: React.ReactNode;
+function TableAction({title, onPress, children}: {
+    title: string; onPress: () => void; children: React.ReactNode;
 }) {
     const [hovered, setHovered] = useState(false);
+    const {colors} = useAppTheme();
     return (
         <View style={{position: 'relative', zIndex: hovered ? 20 : 0}}>
             <Pressable
@@ -104,7 +110,7 @@ function TableAction({title, color, onPress, children}: {
                 onHoverOut={() => setHovered(false)}
                 style={{
                     width: 30, height: 30, borderRadius: 7, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: hovered ? '#eef2f7' : 'transparent',
+                    backgroundColor: hovered ? colors.active : 'transparent',
                 }}
             >
                 {children}
@@ -123,14 +129,15 @@ function TableAction({title, color, onPress, children}: {
 }
 
 function SectionTitle({icon, title, subtitle}: {icon: React.ReactNode; title: string; subtitle?: string}) {
+    const {colors} = useAppTheme();
     return (
         <View className="flex flex-row items-center gap-2.5">
-            <View style={{width: 30, height: 30, borderRadius: 9, backgroundColor: '#eff6ff', alignItems: 'center', justifyContent: 'center'}}>
+            <View style={{width: 30, height: 30, borderRadius: 9, backgroundColor: colors.primarySoftAlt, alignItems: 'center', justifyContent: 'center'}}>
                 {icon}
             </View>
             <View>
-                <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>{title}</Typography>
-                {subtitle ? <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>{subtitle}</Typography> : null}
+                <Typography style={{fontWeight: '600', color: colors.text, fontSize: 14, lineHeight: 20}}>{title}</Typography>
+                {subtitle ? <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>{subtitle}</Typography> : null}
             </View>
         </View>
     );
@@ -160,6 +167,7 @@ function WidthSlider({value, min, max, step, onChange}: {
     }), []);
 
     const pct = Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100));
+    const {colors} = useAppTheme();
 
     return (
         <View style={{gap: 6}}>
@@ -170,19 +178,19 @@ function WidthSlider({value, min, max, step, onChange}: {
                 {...pan.panHandlers}
                 style={{height: 30, justifyContent: 'center'}}
             >
-                <View style={{height: 5, borderRadius: 3, backgroundColor: '#e8e8e8'}} />
-                <View style={{position: 'absolute', left: 0, width: `${pct}%`, height: 5, borderRadius: 3, backgroundColor: '#3b82f6'}} />
+                <View style={{height: 5, borderRadius: 3, backgroundColor: colors.borderStrong}} />
+                <View style={{position: 'absolute', left: 0, width: `${pct}%`, height: 5, borderRadius: 3, backgroundColor: colors.primary}} />
                 <View
                     style={{
                         position: 'absolute', left: `${pct}%`, marginLeft: -8, width: 16, height: 16, borderRadius: 8,
-                        backgroundColor: '#ffffff', borderWidth: 2, borderColor: '#3b82f6',
+                        backgroundColor: colors.card, borderWidth: 2, borderColor: colors.primary,
                         shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 3, shadowOffset: {width: 0, height: 1},
                     }}
                 />
             </View>
             <View className="flex flex-row justify-between">
-                <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>{min}px</Typography>
-                <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>{max}px</Typography>
+                <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>{min}px</Typography>
+                <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>{max}px</Typography>
             </View>
         </View>
     );
@@ -190,7 +198,8 @@ function WidthSlider({value, min, max, step, onChange}: {
 
 export default function Setting(): JSX.Element {
     const {agents, refresh, selectedAgentId, selectAgent} = useAgent();
-    const {settings, setLayoutWidth, setDefaultWindowMs, setOverviewColumns} = useSettings();
+    const {settings, setLayoutWidth, setDefaultWindowMs, setOverviewColumns, setLanguage, setTheme, t} = useSettings();
+    const {colors} = useAppTheme();
     const {user, logout} = useAuth();
     const {width: windowWidth, height: windowHeight} = useWindowDimensions();
     const narrow = windowWidth < 700;
@@ -227,7 +236,7 @@ export default function Setting(): JSX.Element {
     const saveValidity = async () => {
         const minutes = parseInt(validityMinutes, 10);
         if (!Number.isFinite(minutes) || minutes < 1 || minutes > 1440) {
-            MessageHub.emitNotifier('error', '有效期需在 1 - 1440 分钟之间');
+            MessageHub.emitNotifier('error', t('有效期需在 1 - 1440 分钟之间'));
             return;
         }
         setSavingValidity(true);
@@ -235,9 +244,9 @@ export default function Setting(): JSX.Element {
             const res = await RestHub.updateSettings({agentValidityMinutes: minutes});
             if (res.isOk() && res.data) {
                 setValidityMinutes(String(res.data.agentValidityMinutes));
-                MessageHub.emitNotifier('info', '已保存');
+                MessageHub.emitNotifier('info', t('已保存'));
             } else {
-                MessageHub.emitNotifier('error', res.msg);
+                MessageHub.emitNotifier('error', t(res.msg));
             }
         } finally {
             setSavingValidity(false);
@@ -275,7 +284,7 @@ export default function Setting(): JSX.Element {
         try {
             const res = await RestHub.generateAgentCredentials();
             if (!res.isOk() || !res.data) {
-                MessageHub.emitNotifier('error', res.msg || '生成客户端凭据失败');
+                MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('生成客户端凭据失败'));
                 return;
             }
             resetForm();
@@ -291,27 +300,27 @@ export default function Setting(): JSX.Element {
             const clipboard = (globalThis as any).navigator?.clipboard;
             if (clipboard?.writeText) {
                 await clipboard.writeText(text);
-                MessageHub.emitNotifier('info', `${label}已复制`);
+                MessageHub.emitNotifier('info', t('{label}已复制', {label}));
                 return;
             }
         } catch {
             // 忽略复制失败，提示手动复制
         }
-        MessageHub.emitNotifier('info', '当前环境不支持自动复制，请长按内容手动复制');
+        MessageHub.emitNotifier('info', t('当前环境不支持自动复制，请长按内容手动复制'));
     };
 
     const submit = async () => {
         if (!form.name.trim() || !form.ip.trim() || !form.port.trim()) {
-            MessageHub.emitNotifier('error', '请填写名称、IP 和端口');
+            MessageHub.emitNotifier('error', t('请填写名称、IP 和端口'));
             return;
         }
         const port = parseInt(form.port, 10);
         if (isNaN(port) || port <= 0) {
-            MessageHub.emitNotifier('error', '端口无效');
+            MessageHub.emitNotifier('error', t('端口无效'));
             return;
         }
         if (!editingId && !draft) {
-            MessageHub.emitNotifier('error', '客户端凭据已失效，请重新生成');
+            MessageHub.emitNotifier('error', t('客户端凭据已失效，请重新生成'));
             return;
         }
         const payload: Partial<IAgent> = {
@@ -325,27 +334,27 @@ export default function Setting(): JSX.Element {
             ? await RestHub.updateAgent({...payload, id: editingId})
             : await RestHub.addAgent({...payload, draftId: draft!.draftId});
         if (res.isOk()) {
-            MessageHub.emitNotifier('info', editingId ? '已更新' : '已添加');
+            MessageHub.emitNotifier('info', editingId ? t('已更新') : t('已添加'));
             closeForm();
             await refresh();
         } else {
-            MessageHub.emitNotifier('error', res.msg);
+            MessageHub.emitNotifier('error', t(res.msg));
         }
     };
 
     const handleDelete = (agent: IAgent) => {
         setConfirmState({
-            title: '删除客户端',
-            message: `确定删除客户端 ${agent.name} 吗？此操作不可恢复。`,
-            confirmText: '删除',
+            title: t('删除客户端'),
+            message: t('确定删除客户端 {name} 吗？此操作不可恢复。', {name: agent.name}),
+            confirmText: t('删除'),
             danger: true,
             onConfirm: async () => {
                 const res = await RestHub.deleteAgent(agent.id!);
                 if (res.isOk()) {
-                    MessageHub.emitNotifier('info', '已删除');
+                    MessageHub.emitNotifier('info', t('已删除'));
                     await refresh();
                 } else {
-                    MessageHub.emitNotifier('error', res.msg);
+                    MessageHub.emitNotifier('error', t(res.msg));
                 }
             },
         });
@@ -353,17 +362,17 @@ export default function Setting(): JSX.Element {
 
     const handleClearFingerprint = (agent: IAgent) => {
         setConfirmState({
-            title: '清除指纹',
-            message: `将清除 ${agent.name} 的指纹并同时踢出，下次注册会重新信任该客户端。`,
-            confirmText: '确认清除',
+            title: t('清除指纹'),
+            message: t('将清除 {name} 的指纹并同时踢出，下次注册会重新信任该客户端。', {name: agent.name}),
+            confirmText: t('确认清除'),
             danger: true,
             onConfirm: async () => {
                 const res = await RestHub.clearAgentFingerprint(agent.id!);
                 if (res.isOk()) {
-                    MessageHub.emitNotifier('info', '指纹已清除并踢出');
+                    MessageHub.emitNotifier('info', t('指纹已清除并踢出'));
                     await refresh();
                 } else {
-                    MessageHub.emitNotifier('error', res.msg);
+                    MessageHub.emitNotifier('error', t(res.msg));
                 }
             },
         });
@@ -371,17 +380,17 @@ export default function Setting(): JSX.Element {
 
     const handleKick = (agent: IAgent) => {
         setConfirmState({
-            title: '踢出客户端',
-            message: `确定将 ${agent.name} 踢出吗？客户端会自动重新注册。`,
-            confirmText: '踢出',
+            title: t('踢出客户端'),
+            message: t('确定将 {name} 踢出吗？客户端会自动重新注册。', {name: agent.name}),
+            confirmText: t('踢出'),
             danger: true,
             onConfirm: async () => {
                 const res = await RestHub.kickAgent(agent.id!);
                 if (res.isOk()) {
-                    MessageHub.emitNotifier('info', '已踢出，等待客户端重新注册');
+                    MessageHub.emitNotifier('info', t('已踢出，等待客户端重新注册'));
                     await refresh();
                 } else {
-                    MessageHub.emitNotifier('error', res.msg);
+                    MessageHub.emitNotifier('error', t(res.msg));
                 }
             },
         });
@@ -390,19 +399,19 @@ export default function Setting(): JSX.Element {
     const handleToggleDisabled = (agent: IAgent) => {
         const nextDisabled = !agent.disabled;
         setConfirmState({
-            title: nextDisabled ? '禁用客户端' : '启用客户端',
+            title: nextDisabled ? t('禁用客户端') : t('启用客户端'),
             message: nextDisabled
-                ? `禁用后 ${agent.name} 将无法登录、注册和上报数据，确定禁用吗？`
-                : `确定重新启用 ${agent.name} 吗？`,
-            confirmText: nextDisabled ? '禁用' : '启用',
+                ? t('禁用后 {name} 将无法登录、注册和上报数据，确定禁用吗？', {name: agent.name})
+                : t('确定重新启用 {name} 吗？', {name: agent.name}),
+            confirmText: nextDisabled ? t('禁用') : t('启用'),
             danger: nextDisabled,
             onConfirm: async () => {
                 const res = await RestHub.updateAgent({id: agent.id!, disabled: nextDisabled});
                 if (res.isOk()) {
-                    MessageHub.emitNotifier('info', nextDisabled ? '已禁用' : '已启用');
+                    MessageHub.emitNotifier('info', nextDisabled ? t('已禁用') : t('已启用'));
                     await refresh();
                 } else {
-                    MessageHub.emitNotifier('error', res.msg);
+                    MessageHub.emitNotifier('error', t(res.msg));
                 }
             },
         });
@@ -410,25 +419,25 @@ export default function Setting(): JSX.Element {
 
     const submitPassword = async () => {
         if (!pwdForm.old || !pwdForm.next) {
-            MessageHub.emitNotifier('error', '请填写原密码和新密码');
+            MessageHub.emitNotifier('error', t('请填写原密码和新密码'));
             return;
         }
         if (pwdForm.next.length < 6) {
-            MessageHub.emitNotifier('error', '新密码长度不能少于 6 位');
+            MessageHub.emitNotifier('error', t('新密码长度不能少于 6 位'));
             return;
         }
         if (pwdForm.next !== pwdForm.confirm) {
-            MessageHub.emitNotifier('error', '两次输入的新密码不一致');
+            MessageHub.emitNotifier('error', t('两次输入的新密码不一致'));
             return;
         }
         setChangingPwd(true);
         try {
             const res = await RestHub.changePassword(pwdForm.old, pwdForm.next);
             if (res.isOk()) {
-                MessageHub.emitNotifier('info', '密码已修改');
+                MessageHub.emitNotifier('info', t('密码已修改'));
                 setPwdForm({old: '', next: '', confirm: ''});
             } else {
-                MessageHub.emitNotifier('error', res.msg);
+                MessageHub.emitNotifier('error', t(res.msg));
             }
         } finally {
             setChangingPwd(false);
@@ -439,20 +448,20 @@ export default function Setting(): JSX.Element {
 
     return (
         <View className={"flex-1 w-full pb-4"} style={{marginTop: (StatusBar.currentHeight || 10) - 10}}>
-            <Card className="flex-1" style={{borderRadius: 16, padding: 0, overflow: 'hidden'}}>
+            <Card className="flex-1" style={{borderRadius: 16, padding: 0, overflow: 'hidden', backgroundColor: colors.card}}>
                 <View style={{flexDirection: 'row', flex: 1}}>
                     {/* 侧边标签：与内容一起集成在大卡片中 */}
                     <View style={{
                         width: narrow ? 96 : 168,
-                        backgroundColor: '#fafbfc',
+                        backgroundColor: colors.cardAlt,
                         borderRightWidth: 1,
-                        borderRightColor: '#eef1f5',
+                        borderRightColor: colors.border,
                         paddingHorizontal: narrow ? 8 : 12,
                         paddingVertical: 14,
                         gap: 4,
                     }}>
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: narrow ? 16 : 18, lineHeight: 24, paddingHorizontal: 4, marginBottom: 6}}>
-                            设置
+                        <Typography style={{fontWeight: '600', color: colors.text, fontSize: narrow ? 16 : 18, lineHeight: 24, paddingHorizontal: 4, marginBottom: 6}}>
+                            {t('设置')}
                         </Typography>
                         {SETTING_TABS.map(item => {
                             const Icon = item.icon;
@@ -464,15 +473,14 @@ export default function Setting(): JSX.Element {
                                     style={{
                                         flexDirection: 'row', alignItems: 'center', gap: 8,
                                         paddingVertical: 10, paddingHorizontal: narrow ? 8 : 12, borderRadius: 9,
-                                        backgroundColor: active ? '#eef2f7' : 'transparent',
+                                        backgroundColor: active ? colors.active : 'transparent',
                                     }}
                                 >
-                                    <Icon size={16} color={active ? '#2563eb' : '#94a3b8'} />
+                                    <Icon size={16} color={active ? colors.primary : colors.textFaint} />
                                     <Typography
-                                        className={active ? 'text-gray-900 font-medium' : 'text-gray-500'}
-                                        style={{fontSize: narrow ? 11 : 13, lineHeight: 16}}
+                                        style={{fontWeight: active ? '500' : '400', color: active ? colors.text : colors.textMuted, fontSize: narrow ? 11 : 13, lineHeight: 16}}
                                     >
-                                        {item.label}
+                                        {t(item.label)}
                                     </Typography>
                                 </Pressable>
                             );
@@ -483,17 +491,82 @@ export default function Setting(): JSX.Element {
             {activeTab === 'general' && (
             <View>
                 <View style={{padding: 16, paddingBottom: 12}}>
-                    <SectionTitle icon={<SettingsIcon size={16} color="#2563eb" />} title="常规" subtitle="界面与图表默认行为" />
+                    <SectionTitle icon={<SettingsIcon size={16} color={colors.primary} />} title={t('常规')} subtitle={t('界面与图表默认行为')} />
+                </View>
+                <SettingsDivider />
+
+                {/* 外观与语言 */}
+                <View style={{padding: 16, gap: 12}}>
+                    <View className="flex flex-row items-center gap-2">
+                        <Palette size={14} color={colors.textMuted} />
+                        <Typography style={{color: colors.text, fontSize: 13, lineHeight: 18, fontWeight: '500'}}>{t('外观与语言')}</Typography>
+                    </View>
+                    <View style={{flexDirection: narrow ? 'column' : 'row', gap: 12}}>
+                        <View style={{flex: 1, gap: 6}}>
+                            <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 15}}>{t('界面语言')}</Typography>
+                            <View className="flex flex-row flex-wrap" style={{gap: 8}}>
+                                {([{value: 'zh', label: '简体中文'}, {value: 'en', label: 'English'}] as const).map(opt => {
+                                    const active = settings.language === opt.value;
+                                    return (
+                                        <Pressable
+                                            key={opt.value}
+                                            onPress={() => setLanguage(opt.value)}
+                                            style={{
+                                                paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8,
+                                                backgroundColor: active ? colors.primarySoft : colors.elevated,
+                                            }}
+                                        >
+                                            <Typography style={{fontSize: 12, lineHeight: 16, fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary}}>
+                                                {opt.label}
+                                            </Typography>
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+                        </View>
+                        <View style={{flex: 1, gap: 6}}>
+                            <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 15}}>{t('主题模式')}</Typography>
+                            <View className="flex flex-row flex-wrap" style={{gap: 8}}>
+                                {([
+                                    {value: 'light', label: '浅色', icon: Sun},
+                                    {value: 'dark', label: '深色', icon: Moon},
+                                    {value: 'system', label: '跟随系统', icon: MonitorIcon},
+                                ] as const).map(opt => {
+                                    const active = settings.theme === opt.value;
+                                    const Icon = opt.icon;
+                                    return (
+                                        <Pressable
+                                            key={opt.value}
+                                            onPress={() => setTheme(opt.value)}
+                                            style={{
+                                                flexDirection: 'row', alignItems: 'center', gap: 5,
+                                                paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8,
+                                                backgroundColor: active ? colors.primarySoft : colors.elevated,
+                                            }}
+                                        >
+                                            <Icon size={13} color={active ? colors.primary : colors.textMuted} />
+                                            <Typography style={{fontSize: 12, lineHeight: 16, fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary}}>
+                                                {t(opt.label)}
+                                            </Typography>
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+                        </View>
+                    </View>
+                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                        {t('语言与主题保存在当前设备，深色主题在低亮度环境下更舒适。')}
+                    </Typography>
                 </View>
                 <SettingsDivider />
 
                 <View style={{padding: 16, gap: 12}}>
                     <View className="flex flex-row items-center justify-between">
                         <View className="flex flex-row items-center gap-2">
-                            <SlidersHorizontal size={14} color="#64748b" />
-                            <Typography className="text-gray-700" style={{fontSize: 13, lineHeight: 18}}>主题布局宽度</Typography>
+                            <SlidersHorizontal size={14} color={colors.textMuted} />
+                            <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('主题布局宽度')}</Typography>
                         </View>
-                        <Typography className="font-semibold text-blue-600" style={{fontSize: 13, lineHeight: 18}}>{settings.layoutWidth}px</Typography>
+                        <Typography style={{fontWeight: '600', color: colors.primary, fontSize: 13, lineHeight: 18}}>{settings.layoutWidth}px</Typography>
                     </View>
                     <WidthSlider
                         value={settings.layoutWidth}
@@ -502,14 +575,14 @@ export default function Setting(): JSX.Element {
                         step={50}
                         onChange={setLayoutWidth}
                     />
-                    <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                        控制页面内容区域的最大宽度，窄屏下自动填满可用空间。
+                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                        {t('控制页面内容区域的最大宽度，窄屏下自动填满可用空间。')}
                     </Typography>
                 </View>
                 <SettingsDivider />
 
                 <View style={{padding: 16, gap: 12}}>
-                    <Typography className="text-gray-700" style={{fontSize: 13, lineHeight: 18}}>默认时间窗口</Typography>
+                    <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('默认时间窗口')}</Typography>
                     <View className="flex flex-row flex-wrap" style={{gap: 8}}>
                         {windowOptions.map(opt => {
                             const active = settings.defaultWindowMs === opt.ms;
@@ -519,24 +592,24 @@ export default function Setting(): JSX.Element {
                                     onPress={() => setDefaultWindowMs(opt.ms)}
                                     style={{
                                         paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8,
-                                        backgroundColor: active ? '#e0ebff' : '#f3f5f8',
+                                        backgroundColor: active ? colors.primarySoft : colors.elevated,
                                     }}
                                 >
-                                    <Typography className={active ? 'text-blue-600 font-medium' : 'text-gray-600'} style={{fontSize: 12, lineHeight: 16}}>
-                                        {opt.label}
+                                    <Typography style={{fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary, fontSize: 12, lineHeight: 16}}>
+                                        {t(opt.label)}
                                     </Typography>
                                 </Pressable>
                             );
                         })}
                     </View>
-                    <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                        进入概览页时默认选中的时间窗口。
+                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                        {t('进入概览页时默认选中的时间窗口。')}
                     </Typography>
                 </View>
                 <SettingsDivider />
 
                 <View style={{padding: 16, gap: 12}}>
-                    <Typography className="text-gray-700" style={{fontSize: 13, lineHeight: 18}}>概览显示样式</Typography>
+                    <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('概览显示样式')}</Typography>
                     <View className="flex flex-row flex-wrap" style={{gap: 8}}>
                         {([{value: 'double', label: '双列'}, {value: 'single', label: '单列'}] as {value: OverviewColumns; label: string}[]).map(opt => {
                             const active = settings.overviewColumns === opt.value;
@@ -546,18 +619,18 @@ export default function Setting(): JSX.Element {
                                     onPress={() => setOverviewColumns(opt.value)}
                                     style={{
                                         paddingHorizontal: 14, paddingVertical: 7, borderRadius: 8,
-                                        backgroundColor: active ? '#e0ebff' : '#f3f5f8',
+                                        backgroundColor: active ? colors.primarySoft : colors.elevated,
                                     }}
                                 >
-                                    <Typography className={active ? 'text-blue-600 font-medium' : 'text-gray-600'} style={{fontSize: 12, lineHeight: 16}}>
-                                        {opt.label}
+                                    <Typography style={{fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary, fontSize: 12, lineHeight: 16}}>
+                                        {t(opt.label)}
                                     </Typography>
                                 </Pressable>
                             );
                         })}
                     </View>
-                    <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                        双列：宽屏下每行显示两个卡片；单列：每行一个卡片并占满整行。
+                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                        {t('双列：宽屏下每行显示两个卡片；单列：每行一个卡片并占满整行。')}
                     </Typography>
                 </View>
             </View>
@@ -567,36 +640,41 @@ export default function Setting(): JSX.Element {
             {activeTab === 'clients' && (
             <View>
                 <View style={{padding: 16, paddingBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8}}>
-                    <SectionTitle icon={<Server size={16} color="#2563eb" />} title="客户端" subtitle={`共 ${agents.length} 个已接入客户端`} />
+                    <SectionTitle icon={<Server size={16} color={colors.primary} />} title={t('客户端')} subtitle={t('共 {count} 个已接入客户端', {count: agents.length})} />
                     <AppButton size="xs" variant="soft" isDisabled={generating} onPress={openAddForm}>
-                        <Plus size={13} color="#2563eb" />
-                        <Typography className="text-blue-600" style={{fontSize: 11}}> {generating ? '生成中...' : '添加客户端'}</Typography>
+                        <Plus size={13} color={colors.primary} />
+                        <Typography style={{color: colors.primary, fontSize: 11}}> {generating ? t('生成中...') : t('添加客户端')}</Typography>
                     </AppButton>
                 </View>
                 <SettingsDivider />
 
                 <View style={{padding: 16, gap: 12}}>
-                    <View className="flex flex-row items-center justify-between flex-wrap gap-2">
-                        <View style={{flex: 1, minWidth: 180}}>
-                            <Typography className="text-gray-700" style={{fontSize: 13, lineHeight: 18}}>注册有效期</Typography>
-                            <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                                超过该时间未上报数据，客户端将被标记为未注册；默认 20 分钟
+                    <View style={{flexDirection: narrow ? 'column' : 'row', alignItems: narrow ? 'stretch' : 'center', justifyContent: 'space-between', gap: 10}}>
+                        <View style={{flex: narrow ? undefined : 1, minWidth: narrow ? 0 : 180}}>
+                            <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('注册有效期')}</Typography>
+                            <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                                {t('超过该时间未上报数据，客户端将被标记为未注册；默认 20 分钟')}
                             </Typography>
                         </View>
-                        <View className="flex flex-row items-center" style={{gap: 6}}>
+                        <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: narrow ? 'flex-end' : 'flex-start', gap: 6, flexShrink: 0}}>
                             <TextInput
                                 value={validityMinutes}
                                 onChangeText={setValidityMinutes}
                                 keyboardType="numeric"
+                                // Android 默认带纵向内边距，固定高度时文字会被裁成需要内部滚动；
+                                // 这里清零纵向 padding/字体额外留白并垂直居中
+                                underlineColorAndroid="transparent"
+                                textAlignVertical="center"
                                 style={{
-                                    width: 64, height: 30, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 7,
-                                    paddingHorizontal: 8, fontSize: 12, color: '#1f2937',
-                                    backgroundColor: '#ffffff', textAlign: 'center',
+                                    width: 72, height: 34, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 7,
+                                    paddingHorizontal: 8, paddingVertical: 0, marginVertical: 0,
+                                    fontSize: 13, lineHeight: 18, color: colors.text,
+                                    backgroundColor: colors.cardAlt, textAlign: 'center',
                                 }}
                             />
-                            <Typography className="text-gray-500" style={{fontSize: 12, lineHeight: 16}}>分钟</Typography>
+                            <Typography style={{color: colors.textMuted, fontSize: 12, lineHeight: 16}}>{t('分钟')}</Typography>
                             <AppButton size="xs" variant="soft" isDisabled={savingValidity} onPress={saveValidity}>
-                                {savingValidity ? '保存中' : '保存'}
+                                {savingValidity ? t('保存中') : t('保存')}
                             </AppButton>
                         </View>
                     </View>
@@ -604,7 +682,7 @@ export default function Setting(): JSX.Element {
                 <SettingsDivider />
 
                 <View style={{padding: 16, gap: 10}}>
-                    <Typography className="text-gray-600" style={{fontSize: 12, lineHeight: 16}}>客户端列表</Typography>
+                    <Typography style={{color: colors.textSecondary, fontSize: 12, lineHeight: 16}}>{t('客户端列表')}</Typography>
                     <ScrollView
                         horizontal
                         showsHorizontalScrollIndicator
@@ -614,23 +692,23 @@ export default function Setting(): JSX.Element {
                         <View style={{
                             width: clientTableWidth,
                             borderWidth: 1,
-                            borderColor: '#eef1f5',
+                            borderColor: colors.border,
                             borderRadius: 10,
                             overflow: 'hidden',
                         }}>
                             <View style={{
                                 flexDirection: 'row', height: 38, alignItems: 'center',
-                                backgroundColor: '#f8fafc',
-                                borderBottomWidth: 1, borderBottomColor: '#eef1f5',
+                                backgroundColor: colors.cardAlt,
+                                borderBottomWidth: 1, borderBottomColor: colors.border,
                             }}>
                                 {CLIENT_COLUMNS.map(c => (
-                                    <ClientHeaderCell key={c.key} width={c.width} grow={c.grow}>{c.label}</ClientHeaderCell>
+                                    <ClientHeaderCell key={c.key} width={c.width} grow={c.grow}>{t(c.label)}</ClientHeaderCell>
                                 ))}
                             </View>
                             {agents.length === 0 ? (
                                 <View style={{paddingVertical: 28, alignItems: 'center'}}>
-                                    <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}}>
-                                        暂无客户端，点击「添加客户端」接入
+                                    <Typography style={{color: colors.textFaint, fontSize: 12, lineHeight: 16}}>
+                                        {t('暂无客户端，点击「添加客户端」接入')}
                                     </Typography>
                                 </View>
                             ) : agents.map((agent, i) => {
@@ -642,57 +720,57 @@ export default function Setting(): JSX.Element {
                                         style={{
                                             flexDirection: 'row', alignItems: 'center', minHeight: 52,
                                             borderBottomWidth: i === agents.length - 1 ? 0 : 1,
-                                            borderBottomColor: '#f1f5f9',
-                                            backgroundColor: active ? '#f8fbff' : 'transparent',
+                                            borderBottomColor: colors.divider,
+                                            backgroundColor: active ? colors.primarySoftAlt : 'transparent',
                                         }}
                                     >
                                         <ClientCell width={180} grow={1}>
                                             <Pressable onPress={() => selectAgent(agent.id!)} style={{gap: 2}}>
                                                 <View style={{flexDirection: 'row', alignItems: 'center', gap: 6}}>
-                                                    <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: active ? '#3b82f6' : '#cbd5e1'}} />
-                                                    <Typography className="font-medium text-gray-800" numberOfLines={1} style={{fontSize: 12, lineHeight: 17}}>
+                                                    <View style={{width: 7, height: 7, borderRadius: 4, backgroundColor: active ? colors.primary : colors.textFaint}} />
+                                                    <Typography numberOfLines={1} style={{fontWeight: '500', color: colors.text, fontSize: 12, lineHeight: 17}}>
                                                         {agent.name}
                                                     </Typography>
                                                 </View>
-                                                <Typography className="text-gray-400" numberOfLines={1} style={{fontSize: 10, lineHeight: 14}}>
+                                                <Typography numberOfLines={1} style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
                                                     {agent.ip}:{agent.port}
                                                 </Typography>
                                             </Pressable>
                                         </ClientCell>
                                         <ClientCell width={250} grow={1.5}>
                                             <View style={{flexDirection: 'row', alignItems: 'center', gap: 4}}>
-                                                <Typography className="text-gray-500" numberOfLines={1} style={{fontSize: 10, lineHeight: 14, fontFamily: Platform.OS === 'web' ? 'monospace' : undefined, flex: 1}}>
+                                                <Typography numberOfLines={1} style={{color: colors.textMuted, fontSize: 10, lineHeight: 14, fontFamily: Platform.OS === 'web' ? 'monospace' : undefined, flex: 1}}>
                                                     {agent.token || '-'}
                                                 </Typography>
                                                 {agent.token ? (
-                                                    <TableAction title="复制令牌" color="#64748b" onPress={() => copyText(agent.token!, '令牌')}>
-                                                        <Copy size={13} color="#94a3b8" />
+                                                    <TableAction title={t('复制令牌')} onPress={() => copyText(agent.token!, t('令牌'))}>
+                                                        <Copy size={13} color={colors.textFaint} />
                                                     </TableAction>
                                                 ) : null}
                                             </View>
                                         </ClientCell>
                                         <ClientCell width={210} grow={1.5}>
-                                            <Typography className="text-gray-500" numberOfLines={1} style={{fontSize: 10, lineHeight: 14, fontFamily: Platform.OS === 'web' ? 'monospace' : undefined}}>
-                                                {fingerprint ? `${fingerprint.slice(0, 20)}${fingerprint.length > 20 ? '…' : ''}` : '未登记'}
+                                            <Typography numberOfLines={1} style={{color: colors.textMuted, fontSize: 10, lineHeight: 14, fontFamily: Platform.OS === 'web' ? 'monospace' : undefined}}>
+                                                {fingerprint ? `${fingerprint.slice(0, 20)}${fingerprint.length > 20 ? '…' : ''}` : t('未登记')}
                                             </Typography>
                                         </ClientCell>
                                         <ClientCell width={100}>
-                                            <StatusBadge active={!!agent.registered} label={agent.registered ? '已注册' : '未注册'} />
+                                            <StatusBadge active={!!agent.registered} label={agent.registered ? t('已注册') : t('未注册')} />
                                         </ClientCell>
                                         <ClientCell width={100}>
-                                            <StatusBadge active={!agent.disabled} label={agent.disabled ? '已禁用' : '已启用'} activeColor="#2563eb" />
+                                            <StatusBadge active={!agent.disabled} label={agent.disabled ? t('已禁用') : t('已启用')} activeColor={colors.primary} />
                                         </ClientCell>
                                         <ClientCell width={90}>
                                             {(() => {
                                                 const status = agent.dockerStatus ?? 'unknown';
-                                                const label = status === 'connected' ? '已连接'
-                                                    : status === 'disconnected' ? '未连接'
-                                                        : status === 'disabled' ? '未启用'
-                                                            : status === 'uninstalled' ? '未安装' : '未上报';
+                                                const label = status === 'connected' ? t('已连接')
+                                                    : status === 'disconnected' ? t('未连接')
+                                                        : status === 'disabled' ? t('未启用')
+                                                            : status === 'uninstalled' ? t('未安装') : t('未上报');
                                                 return (
                                                     <StatusBadge
                                                         active={status === 'connected' || status === 'disconnected'}
-                                                        activeColor={status === 'connected' ? '#16a34a' : '#f59e0b'}
+                                                        activeColor={status === 'connected' ? colors.success : colors.warning}
                                                         label={label}
                                                     />
                                                 );
@@ -715,29 +793,29 @@ export default function Setting(): JSX.Element {
             {activeTab === 'account' && (
             <View>
                 <View style={{padding: 16, paddingBottom: 12}}>
-                    <SectionTitle icon={<User size={16} color="#2563eb" />} title="账号" subtitle="管理员登录与密码" />
+                    <SectionTitle icon={<User size={16} color={colors.primary} />} title={t('账号')} subtitle={t('管理员登录与密码')} />
                 </View>
                 <SettingsDivider />
                 <View style={{padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10}}>
                     <View>
-                        <Typography className="font-medium text-gray-800" style={{fontSize: 13, lineHeight: 18}}>
+                        <Typography style={{fontWeight: '500', color: colors.text, fontSize: 13, lineHeight: 18}}>
                             {user?.username || '-'}
                         </Typography>
-                        <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                            {user?.email || '已登录'}
+                        <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                            {user?.email || t('已登录')}
                         </Typography>
                     </View>
-                    <AppButton variant="danger-soft" size="xs" onPress={logout}>退出登录</AppButton>
+                    <AppButton variant="danger-soft" size="xs" onPress={logout}>{t('退出登录')}</AppButton>
                 </View>
                 <SettingsDivider />
                 <View style={{padding: 16, gap: 10, maxWidth: 420}}>
-                    <Typography className="text-gray-700" style={{fontSize: 13, lineHeight: 18}}>修改密码</Typography>
-                    <Field label="原密码" value={pwdForm.old} onChange={v => setPwdForm(f => ({...f, old: v}))} secure />
-                    <Field label="新密码（至少 6 位）" value={pwdForm.next} onChange={v => setPwdForm(f => ({...f, next: v}))} secure />
-                    <Field label="确认新密码" value={pwdForm.confirm} onChange={v => setPwdForm(f => ({...f, confirm: v}))} secure />
+                    <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('修改密码')}</Typography>
+                    <Field label={t('原密码')} value={pwdForm.old} onChange={v => setPwdForm(f => ({...f, old: v}))} secure />
+                    <Field label={t('新密码（至少 6 位）')} value={pwdForm.next} onChange={v => setPwdForm(f => ({...f, next: v}))} secure />
+                    <Field label={t('确认新密码')} value={pwdForm.confirm} onChange={v => setPwdForm(f => ({...f, confirm: v}))} secure />
                     <View style={{flexDirection: 'row', justifyContent: 'flex-end'}}>
                         <AppButton size="sm" variant="soft" isDisabled={changingPwd} onPress={submitPassword}>
-                            {changingPwd ? '保存中' : '保存密码'}
+                            {changingPwd ? t('保存中') : t('保存密码')}
                         </AppButton>
                     </View>
                 </View>
@@ -755,35 +833,35 @@ export default function Setting(): JSX.Element {
                 onClose={() => setActionMenu(null)}
                 items={actionMenu ? [
                     {
-                        label: '编辑',
-                        icon: <Pencil size={14} color="#475569" />,
-                        color: '#334155',
+                        label: t('编辑'),
+                        icon: <Pencil size={14} color={colors.textSecondary} />,
+                        color: colors.text,
                         onPress: () => openEditForm(actionMenu.agent),
                     },
                     {
-                        label: actionMenu.agent.disabled ? '启用' : '禁用',
+                        label: actionMenu.agent.disabled ? t('启用') : t('禁用'),
                         icon: actionMenu.agent.disabled
-                            ? <Power size={14} color="#16a34a" />
-                            : <PowerOff size={14} color="#64748b" />,
-                        color: actionMenu.agent.disabled ? '#16a34a' : '#334155',
+                            ? <Power size={14} color={colors.success} />
+                            : <PowerOff size={14} color={colors.textMuted} />,
+                        color: actionMenu.agent.disabled ? colors.success : colors.text,
                         onPress: () => handleToggleDisabled(actionMenu.agent),
                     },
                     {
-                        label: '清除指纹并踢出',
-                        icon: <Fingerprint size={14} color="#d97706" />,
-                        color: '#334155',
+                        label: t('清除指纹并踢出'),
+                        icon: <Fingerprint size={14} color={colors.warning} />,
+                        color: colors.text,
                         onPress: () => handleClearFingerprint(actionMenu.agent),
                     },
                     {
-                        label: '踢出',
-                        icon: <LogOut size={14} color="#64748b" />,
-                        color: '#334155',
+                        label: t('踢出'),
+                        icon: <LogOut size={14} color={colors.textMuted} />,
+                        color: colors.text,
                         onPress: () => handleKick(actionMenu.agent),
                     },
                     {
-                        label: '删除',
-                        icon: <Trash2 size={14} color="#dc2626" />,
-                        color: '#dc2626',
+                        label: t('删除'),
+                        icon: <Trash2 size={14} color={colors.danger} />,
+                        color: colors.danger,
                         dividerBefore: true,
                         onPress: () => handleDelete(actionMenu.agent),
                     },
@@ -795,63 +873,63 @@ export default function Setting(): JSX.Element {
 
             {/* 客户端编辑/添加弹窗（移动端友好） */}
             <Modal visible={showForm} transparent animationType="fade" onRequestClose={closeForm}>
-                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 20}}>
-                    <View style={{width: '100%', maxWidth: 520, maxHeight: '88%', backgroundColor: '#ffffff', borderRadius: 12, padding: 16, gap: 10}}>
+                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 20}}>
+                    <View style={{width: '100%', maxWidth: 520, maxHeight: '88%', backgroundColor: colors.card, borderRadius: 12, padding: 16, gap: 10}}>
                         <View className="flex flex-row items-center justify-between">
-                            <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>
-                                {editingId ? '编辑客户端' : '添加客户端'}
+                            <Typography style={{fontWeight: '600', color: colors.text, fontSize: 14, lineHeight: 20}}>
+                                {editingId ? t('编辑客户端') : t('添加客户端')}
                             </Typography>
                             <Pressable onPress={closeForm} style={{padding: 4}}>
-                                <X size={16} color="#64748b" />
+                                <X size={16} color={colors.textMuted} />
                             </Pressable>
                         </View>
                         <Separator variant="thin" />
                         <ScrollView contentContainerStyle={{gap: 10, paddingBottom: 2}} showsVerticalScrollIndicator={false}>
-                            <Field label="名称" value={form.name} onChange={(v) => setForm(f => ({...f, name: v}))} placeholder="如: 生产服务器" />
-                            <Field label="IP 地址" value={form.ip} onChange={(v) => setForm(f => ({...f, ip: v}))} placeholder="如: 192.168.1.10" />
-                            <Field label="端口" value={form.port} onChange={(v) => setForm(f => ({...f, port: v}))} placeholder="16700" keyboardType="numeric" />
-                            <View style={{borderTopWidth: 1, borderTopColor: '#eef2f7', paddingTop: 10, gap: 10}}>
-                                <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 16}}>
-                                    WebDAV 凭据（与 agent config.yaml 中 webDAV 配置一致）
+                            <Field label={t('名称')} value={form.name} onChange={(v) => setForm(f => ({...f, name: v}))} placeholder={t('如: 生产服务器')} />
+                            <Field label={t('IP 地址')} value={form.ip} onChange={(v) => setForm(f => ({...f, ip: v}))} placeholder={t('如: 192.168.1.10')} />
+                            <Field label={t('端口')} value={form.port} onChange={(v) => setForm(f => ({...f, port: v}))} placeholder="16700" keyboardType="numeric" />
+                            <View style={{borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10, gap: 10}}>
+                                <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 16}}>
+                                    {t('WebDAV 凭据（与 agent config.yaml 中 webDAV 配置一致）')}
                                 </Typography>
-                                <Field label="WebDAV 用户名" value={form.webdavUsername} onChange={(v) => setForm(f => ({...f, webdavUsername: v}))} placeholder="如: agent" />
+                                <Field label={t('WebDAV 用户名')} value={form.webdavUsername} onChange={(v) => setForm(f => ({...f, webdavUsername: v}))} placeholder={t('如: agent')} />
                                 <Field
-                                    label="WebDAV 密码"
+                                    label={t('WebDAV 密码')}
                                     value={form.webdavPassword}
                                     onChange={(v) => setForm(f => ({...f, webdavPassword: v}))}
-                                    placeholder={editingId ? '留空则不修改' : 'agent config.yaml 中的密码'}
+                                    placeholder={editingId ? t('留空则不修改') : t('agent config.yaml 中的密码')}
                                     secure
                                 />
                             </View>
-                            <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                                Docker 监控在 agent 的 config.yaml 中配置（docker.enabled / endpoint），启用状态由 agent 上报，manager 不单独配置。
+                            <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                                {t('Docker 监控在 agent 的 config.yaml 中配置（docker.enabled / endpoint），启用状态由 agent 上报，manager 不单独配置。')}
                             </Typography>
 
                             {!editingId && draft && (
-                                <View style={{gap: 8, borderTopWidth: 1, borderTopColor: '#eef2f7', paddingTop: 10}}>
-                                    <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 16}}>
-                                        请将以下凭据配置到 agent 的 config.yaml，确认后再点击「添加」：
+                                <View style={{gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 10}}>
+                                    <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 16}}>
+                                        {t('请将以下凭据配置到 agent 的 config.yaml，确认后再点击「添加」：')}
                                     </Typography>
 
                                     <View style={{gap: 4}}>
                                         <View className="flex flex-row items-center justify-between">
-                                            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 15}}>令牌 token</Typography>
-                                            <Pressable onPress={() => copyText(draft.token, '令牌')} hitSlop={6}>
-                                                <Typography className="text-blue-600" style={{fontSize: 11, lineHeight: 15}}>复制</Typography>
+                                            <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 15}}>{t('令牌 token')}</Typography>
+                                            <Pressable onPress={() => copyText(draft.token, t('令牌'))} hitSlop={6}>
+                                                <Typography style={{color: colors.primary, fontSize: 11, lineHeight: 15}}>{t('复制')}</Typography>
                                             </Pressable>
                                         </View>
                                         <TextInput
                                             editable={false}
                                             value={draft.token}
-                                            style={{borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 12, color: '#1f2937', backgroundColor: '#f8fafc'}}
+                                            style={{borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 12, color: colors.text, backgroundColor: colors.cardAlt}}
                                         />
                                     </View>
 
                                     <View style={{gap: 4}}>
                                         <View className="flex flex-row items-center justify-between">
-                                            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 15}}>RSA 公钥 publicKey</Typography>
-                                            <Pressable onPress={() => copyText(draft.publicKey, '公钥')} hitSlop={6}>
-                                                <Typography className="text-blue-600" style={{fontSize: 11, lineHeight: 15}}>复制</Typography>
+                                            <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 15}}>{t('RSA 公钥 publicKey')}</Typography>
+                                            <Pressable onPress={() => copyText(draft.publicKey, t('公钥'))} hitSlop={6}>
+                                                <Typography style={{color: colors.primary, fontSize: 11, lineHeight: 15}}>{t('复制')}</Typography>
                                             </Pressable>
                                         </View>
                                         <TextInput
@@ -859,25 +937,25 @@ export default function Setting(): JSX.Element {
                                             multiline
                                             value={draft.publicKey}
                                             style={{
-                                                borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
-                                                fontSize: 10, lineHeight: 14, color: '#334155', backgroundColor: '#f8fafc', minHeight: 110, textAlignVertical: 'top',
+                                                borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8,
+                                                fontSize: 10, lineHeight: 14, color: colors.textSecondary, backgroundColor: colors.cardAlt, minHeight: 110, textAlignVertical: 'top',
                                                 fontFamily: Platform.OS === 'web' ? 'monospace' : undefined,
                                             }}
                                         />
                                     </View>
 
-                                    <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>
-                                        取消不会保存任何凭据；凭据生成后 10 分钟内有效。
+                                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                                        {t('取消不会保存任何凭据；凭据生成后 10 分钟内有效。')}
                                     </Typography>
                                 </View>
                             )}
 
                             <View className="flex flex-row justify-end gap-2" style={{marginTop: 4}}>
-                                <Pressable onPress={closeForm} style={{height: 30, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f5f8'}}>
-                                    <Typography className="text-gray-500" style={{fontSize: 12}}>取消</Typography>
+                                <Pressable onPress={closeForm} style={{height: 30, paddingHorizontal: 14, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated}}>
+                                    <Typography style={{color: colors.textMuted, fontSize: 12}}>{t('取消')}</Typography>
                                 </Pressable>
-                                <Pressable onPress={submit} style={{height: 30, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#e0ebff'}}>
-                                    <Typography className="font-medium text-blue-600" style={{fontSize: 12}}>{editingId ? '保存' : '添加'}</Typography>
+                                <Pressable onPress={submit} style={{height: 30, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primarySoft}}>
+                                    <Typography style={{fontWeight: '500', color: colors.primary, fontSize: 12}}>{editingId ? t('保存') : t('添加')}</Typography>
                                 </Pressable>
                             </View>
                         </ScrollView>
@@ -889,15 +967,16 @@ export default function Setting(): JSX.Element {
 }
 
 function Field({label, value, onChange, placeholder, keyboardType, secure}: {label: string; value: string; onChange: (v: string) => void; placeholder?: string; keyboardType?: 'default' | 'numeric'; secure?: boolean}) {
+    const {colors} = useAppTheme();
     return (
         <View style={{gap: 4}}>
-            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 15}}>{label}</Typography>
+            <Typography style={{color: colors.textMuted, fontSize: 11, lineHeight: 15}}>{label}</Typography>
             <TextInput
-                style={{borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, color: '#1f2937', backgroundColor: '#ffffff'}}
+                style={{borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, color: colors.text, backgroundColor: colors.card}}
                 value={value}
                 onChangeText={onChange}
                 placeholder={placeholder}
-                placeholderTextColor="#9ca3af"
+                placeholderTextColor={colors.textFaint}
                 keyboardType={keyboardType ?? 'default'}
                 secureTextEntry={secure}
             />

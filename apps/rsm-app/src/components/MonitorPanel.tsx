@@ -5,7 +5,7 @@ import {
     IDockerContainerInfo, IDockerServiceInfo, IDiskUsageInfo, IMemUsageInfo,
     IMonitorSnapshot, INetworkUsageInfo, IStaticInfo,
     ICpuUsageInfo, IHistoryResult, SeriesName,
-    formatBytes, formatByteRate, formatDateTime, formatUptime,
+    formatBytes, formatByteRate, formatDateTime,
 } from "@rsm/shared-all";
 import LineChart, {ChartSeries} from "@/components/LineChart";
 import {ActionMenu, RowMenuButton, type ActionMenuRect} from "@/components/ActionMenu";
@@ -16,6 +16,8 @@ import {MessageHub} from "@/util";
 import {DAY_MS, useMonitorHistory} from "@/hooks/useMonitorHistory";
 import {useMonitorWindow} from "@/hooks/useMonitorWindow";
 import {useSettings} from "@/hooks/useSettings";
+import {translateSeriesName} from "@/i18n";
+import {useAppTheme, type AppPalette} from "@/theme/useAppTheme";
 import {
     Activity, Barcode, Box, Calendar, ChevronLeft, ChevronRight, CircuitBoard, Clock, Container, Cpu, Database, Factory, FileText,
     Gauge, HardDrive, Hash, Info, Layers, Link, MemoryStick, Microchip, Monitor,
@@ -43,8 +45,16 @@ function txt(v: unknown): string {
     return v === undefined || v === null || v === '' ? '-' : String(v);
 }
 
-function yesNo(v: boolean | null | undefined): string {
-    return v == null ? '-' : v ? '是' : '否';
+type Translate = (key: string, params?: Record<string, string | number>) => string;
+
+function usePanel() {
+    const {t, settings} = useSettings();
+    const {colors} = useAppTheme();
+    return {t, lang: settings.language, settings, colors};
+}
+
+function yesNo(v: boolean | null | undefined, t: Translate): string {
+    return v == null ? '-' : v ? t('是') : t('否');
 }
 
 /** SMART 上报时间：精确到秒，便于确认手动刷新是否已生效 */
@@ -53,17 +63,28 @@ function formatSmartTime(ts: number): string {
 }
 
 /** 通电时长友好展示：小时 -> x 年 x 天 x 小时（1 年按 365 天） */
-function formatPowerOnHours(hours: number): string {
+function formatPowerOnHours(hours: number, t: Translate): string {
     if (!Number.isFinite(hours) || hours < 0) return '-';
     const total = Math.floor(hours);
     const years = Math.floor(total / (365 * 24));
     const days = Math.floor((total % (365 * 24)) / 24);
     const rest = total % 24;
     const parts: string[] = [];
-    if (years > 0) parts.push(`${years} 年`);
-    if (days > 0) parts.push(`${days} 天`);
-    if (rest > 0 || parts.length === 0) parts.push(`${rest} 小时`);
+    if (years > 0) parts.push(t('{years} 年', {years}));
+    if (days > 0) parts.push(t('{days} 天', {days}));
+    if (rest > 0 || parts.length === 0) parts.push(t('{hours} 小时', {hours: rest}));
     return parts.join(' ');
+}
+
+/** 启动时长：与共享格式化保持相同的天/小时/分粒度 */
+function formatUptimeLocalized(seconds: number | undefined, t: Translate): string {
+    if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return '-';
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (days > 0) return `${t('{days} 天', {days})} ${t('{hours} 小时', {hours})}`;
+    if (hours > 0) return `${t('{hours} 小时', {hours})} ${t('{minutes} 分', {minutes})}`;
+    return t('{minutes} 分', {minutes});
 }
 
 interface Props {
@@ -72,12 +93,12 @@ interface Props {
 
 export default function MonitorPanel({agentId}: Props) {
     const {width} = useWindowDimensions();
-    const {settings} = useSettings();
+    const {t, settings} = usePanel();
     // 单列设置下所有卡片占满整行；双列在宽屏下生效，窄屏仍自动单列
     const twoColumn = settings.overviewColumns !== 'single' && width >= 900;
 
     const [tab, setTab] = useState<TabKey>('basic');
-    const {option, customRange, selectOption, applyRange, setChartsVisible} = useMonitorWindow();
+    const {option, customRange, setChartsVisible} = useMonitorWindow();
 
     // 基础标签没有曲线，通知菜单栏隐藏时间窗口选择
     useEffect(() => {
@@ -103,7 +124,7 @@ export default function MonitorPanel({agentId}: Props) {
         try {
             const res = await RestHub.refreshAgentStaticInfo(agentId);
             if (!res.isOk() || !res.data) {
-                setSmartRefreshError(res.msg || '请确认客户端已启动并升级到最新版本');
+                setSmartRefreshError(res.msg ? t(res.msg) : t('请确认客户端已启动并升级到最新版本'));
                 return;
             }
             const target = res.data.collectedAt;
@@ -113,13 +134,13 @@ export default function MonitorPanel({agentId}: Props) {
                 if (snap && (snap.staticInfo?.collectedAt ?? 0) >= target) return;
                 await new Promise(r => setTimeout(r, 700));
             }
-            setSmartRefreshError('刷新超时，请稍后重试');
+            setSmartRefreshError(t('刷新超时，请稍后重试'));
         } catch (e: any) {
-            setSmartRefreshError(e?.message || '刷新失败');
+            setSmartRefreshError(e?.message ? t(e.message) : t('刷新失败'));
         } finally {
             setRefreshingSmart(false);
         }
-    }, [agentId, refreshLatest, refreshingSmart]);
+    }, [agentId, refreshLatest, refreshingSmart, t]);
 
     return (
         <ScrollView
@@ -180,6 +201,7 @@ export default function MonitorPanel({agentId}: Props) {
 // ===================== 概览卡片（beszel 风格概要设计） =====================
 /** 横向滚动行：Web 显示左右箭头，移动端直接手势滑动 */
 function HScrollRow({children, gap = 10}: {children: React.ReactNode; gap?: number}) {
+    const {colors} = usePanel();
     const ref = useRef<ScrollView>(null);
     const [x, setX] = useState(0);
     const [contentW, setContentW] = useState(0);
@@ -198,7 +220,7 @@ function HScrollRow({children, gap = 10}: {children: React.ReactNode; gap?: numb
                     onPress={() => scrollBy(-160)}
                     style={{width: 22, height: 22, alignItems: 'center', justifyContent: 'center', opacity: canLeft ? 1 : 0.3}}
                 >
-                    <ChevronLeft size={15} color="#64748b" />
+                    <ChevronLeft size={15} color={colors.textMuted} />
                 </Pressable>
             )}
             <ScrollView
@@ -219,7 +241,7 @@ function HScrollRow({children, gap = 10}: {children: React.ReactNode; gap?: numb
                     onPress={() => scrollBy(160)}
                     style={{width: 22, height: 22, alignItems: 'center', justifyContent: 'center', opacity: canRight ? 1 : 0.3}}
                 >
-                    <ChevronRight size={15} color="#64748b" />
+                    <ChevronRight size={15} color={colors.textMuted} />
                 </Pressable>
             )}
         </View>
@@ -243,53 +265,54 @@ export function OverviewCard({snapshot, staticInfo, loadingHistory}: {
     const tx = snapshot?.network.reduce((a, s) => a + s.txSec, 0) ?? 0;
     const docker = snapshot?.docker;
     const {width} = useWindowDimensions();
+    const {t, colors} = usePanel();
     const compact = width < 900;
 
     // 实时指标：图标 + 文字，无背景色；Docker 未启用时不展示
     const live = [
         {icon: <Cpu size={14} color="#3b82f6" />, label: 'CPU', value: snapshot ? `${snapshot.cpu.load.toFixed(1)}%` : '-'},
-        {icon: <MemoryStick size={14} color="#22c55e" />, label: '内存', value: snapshot ? `${snapshot.mem.usagePercent.toFixed(1)}%` : '-'},
-        {icon: <Network size={14} color="#f59e0b" />, label: '网络', value: snapshot ? `↓${formatByteRate(rx)} ↑${formatByteRate(tx)}` : '-'},
+        {icon: <MemoryStick size={14} color="#22c55e" />, label: t('内存'), value: snapshot ? `${snapshot.mem.usagePercent.toFixed(1)}%` : '-'},
+        {icon: <Network size={14} color="#f59e0b" />, label: t('网络'), value: snapshot ? `↓${formatByteRate(rx)} ↑${formatByteRate(tx)}` : '-'},
         ...(docker?.enabled
             ? [{
                 icon: <Container size={14} color="#8b5cf6" />,
                 label: 'Docker',
-                value: !docker.installed ? '未安装'
-                    : docker.connected ? `${docker.stats.containersRunning}/${docker.stats.containers}` : '未连接',
+                value: !docker.installed ? t('未安装')
+                    : docker.connected ? `${docker.stats.containersRunning}/${docker.stats.containers}` : t('未连接'),
             }]
             : []),
     ];
 
     // 静态概要：单行内联展示，CPU 品牌与线程数合并为一项
     const items: {icon: React.ReactNode; label: string; value: string}[] = [
-        {icon: <Network size={14} color="#64748b" />, label: 'IP 地址', value: txt(ip)},
-        {icon: <Monitor size={14} color="#64748b" />, label: '系统', value: os ? `${os.distro} ${os.release}` : '-'},
-        {icon: <CircuitBoard size={14} color="#64748b" />, label: '架构', value: txt(os?.arch)},
-        {icon: <Cpu size={14} color="#64748b" />, label: 'CPU', value: cpu ? `${cpu.brand}（${cpu.cores} 线程）` : '-'},
+        {icon: <Network size={14} color={colors.textMuted} />, label: t('IP 地址'), value: txt(ip)},
+        {icon: <Monitor size={14} color={colors.textMuted} />, label: t('系统'), value: os ? `${os.distro} ${os.release}` : '-'},
+        {icon: <CircuitBoard size={14} color={colors.textMuted} />, label: t('架构'), value: txt(os?.arch)},
+        {icon: <Cpu size={14} color={colors.textMuted} />, label: 'CPU', value: cpu ? t('{brand}（{cores} 线程）', {brand: cpu.brand, cores: cpu.cores}) : '-'},
         {
-            icon: <MemoryStick size={14} color="#64748b" />, label: '内存',
+            icon: <MemoryStick size={14} color={colors.textMuted} />, label: t('内存'),
             value: memTotal > 0
                 ? `${formatBytes(memTotal)}${memType ? ' · ' + memType : ''}`
                 : (snapshot ? formatBytes(snapshot.mem.total) : '-'),
         },
-        {icon: <Timer size={14} color="#64748b" />, label: '启动时长', value: formatUptime(snapshot?.uptime)},
+        {icon: <Timer size={14} color={colors.textMuted} />, label: t('启动时长'), value: formatUptimeLocalized(snapshot?.uptime, t)},
     ];
 
     const renderLive = () => live.map(l => (
         <View key={l.label} className="flex flex-row items-center" style={{gap: 4}}>
             {l.icon}
-            <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>{l.label}</Typography>
-            <Typography className="font-semibold text-gray-600" style={{fontSize: 11, lineHeight: 14}}>{l.value}</Typography>
+            <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{l.label}</Typography>
+            <Typography className="font-semibold" style={{fontSize: 11, lineHeight: 14, color: colors.textSecondary}}>{l.value}</Typography>
         </View>
     ));
 
     const renderItems = () => items.map((it, i) => (
         <View key={it.label} className="flex flex-row items-center" style={{gap: 8}}>
-            {i > 0 && <View style={{width: 1, height: 14, backgroundColor: '#e5e7eb'}} />}
+            {i > 0 && <View style={{width: 1, height: 14, backgroundColor: colors.divider}} />}
             <View className="flex flex-row items-center" style={{gap: 4}}>
                 {it.icon}
-                <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 14}}>{it.label}</Typography>
-                <Typography className="text-gray-500" numberOfLines={1} style={{fontSize: 12, lineHeight: 14, maxWidth: compact ? 320 : 220}}>
+                <Typography style={{fontSize: 11, lineHeight: 14, color: colors.textMuted}}>{it.label}</Typography>
+                <Typography numberOfLines={1} style={{fontSize: 12, lineHeight: 14, maxWidth: compact ? 320 : 220, color: colors.textSecondary}}>
                     {it.value}
                 </Typography>
             </View>
@@ -297,22 +320,22 @@ export function OverviewCard({snapshot, staticInfo, loadingHistory}: {
     ));
 
     return (
-        <Card className="p-3 mt-2" style={{borderRadius: 12}}>
+        <Card className="p-3 mt-2" style={{borderRadius: 12, backgroundColor: colors.card}}>
             <View style={{gap: 8}}>
                 {/* 第一行：主机名 + 实时指标 */}
                 <View className="flex flex-row items-center" style={{flexWrap: 'wrap', columnGap: 8, rowGap: 6}}>
-                    <View style={{width: 26, height: 26, borderRadius: 8, backgroundColor: '#3b82f618', alignItems: 'center', justifyContent: 'center'}}>
-                        <Server size={14} color="#3b82f6" />
+                    <View style={{width: 26, height: 26, borderRadius: 8, backgroundColor: colors.primarySoftAlt, alignItems: 'center', justifyContent: 'center'}}>
+                        <Server size={14} color={colors.primary} />
                     </View>
-                    <Typography className="font-semibold text-gray-600" style={{fontSize: 13, lineHeight: 18}} numberOfLines={1}>{txt(os?.hostname)}</Typography>
+                    <Typography className="font-semibold" style={{fontSize: 13, lineHeight: 18, color: colors.text}} numberOfLines={1}>{txt(os?.hostname)}</Typography>
                     {compact ? (
                         <>
-                            {loadingHistory && <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>历史加载中…</Typography>}
+                            {loadingHistory && <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{t('历史加载中…')}</Typography>}
                         </>
                     ) : (
                         <>
                             {renderLive()}
-                            {loadingHistory && <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>历史加载中…</Typography>}
+                            {loadingHistory && <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{t('历史加载中…')}</Typography>}
                         </>
                     )}
                 </View>
@@ -338,6 +361,7 @@ const TABS: {key: TabKey; label: string}[] = [
 const TAB_BAR_PAD = 4;
 
 function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => void}) {
+    const {t, colors} = usePanel();
     const [barWidth, setBarWidth] = useState(0);
     const slide = useRef(new Animated.Value(0)).current;
     const activeIdx = Math.max(0, TABS.findIndex(t => t.key === tab));
@@ -359,7 +383,7 @@ function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => v
                 width: '100%',
                 height: 42,
                 // 轨道使用中性灰色，与全局背景形成区分
-                backgroundColor: '#e8e8e8',
+                backgroundColor: colors.elevated,
                 borderRadius: 12,
                 padding: TAB_BAR_PAD,
                 flexDirection: 'row',
@@ -376,8 +400,8 @@ function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => v
                         left: TAB_BAR_PAD,
                         width: tabWidth,
                         borderRadius: 9,
-                        // 选中态：白色滑块
-                        backgroundColor: '#ffffff',
+                        // 选中态滑块
+                        backgroundColor: colors.card,
                         transform: [{translateX: Animated.multiply(slide, tabWidth)}],
                         shadowColor: '#000',
                         shadowOpacity: 0.06,
@@ -386,19 +410,19 @@ function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => v
                     }}
                 />
             )}
-            {TABS.map(t => {
-                const active = tab === t.key;
+            {TABS.map(tabItem => {
+                const active = tab === tabItem.key;
                 return (
                     <Pressable
-                        key={t.key}
-                        onPress={() => onChange(t.key)}
+                        key={tabItem.key}
+                        onPress={() => onChange(tabItem.key)}
                         style={{flex: 1, alignItems: 'center', justifyContent: 'center', zIndex: 1}}
                     >
                         <Typography
-                            className={active ? 'text-blue-600 font-semibold' : 'text-gray-500'}
-                            style={{fontSize: 13, lineHeight: 18}}
+                            className={active ? 'font-semibold' : undefined}
+                            style={{fontSize: 13, lineHeight: 18, color: active ? colors.primary : colors.textMuted}}
                         >
-                            {t.label}
+                            {t(tabItem.label)}
                         </Typography>
                     </Pressable>
                 );
@@ -409,60 +433,65 @@ function SlidingTabBar({tab, onChange}: {tab: TabKey; onChange: (t: TabKey) => v
 
 // ===================== 基础标签（静态信息） =====================
 function BasicTab({staticInfo, twoColumn}: {staticInfo?: IStaticInfo; twoColumn: boolean}) {
+    const {t, colors} = usePanel();
     if (!staticInfo) {
-        return <View className="py-8 items-center"><Typography className="text-sm text-gray-400">暂无静态信息</Typography></View>;
+        return <View className="py-8 items-center"><Typography className="text-sm" style={{color: colors.textMuted}}>{t('暂无静态信息')}</Typography></View>;
     }
     const {os, hardware, network, gpus} = staticInfo;
     const netIfaces = (network ?? []).filter(n => !n.internal);
 
     return (
         <View style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, justifyContent: 'space-between'}}>
-            <InfoCard icon={<Monitor size={18} color="#3b82f6" />} color="#3b82f6" title="操作系统" subtitle={`${os.distro} ${os.release}`} items={[
-                {k: '主机名', v: txt(os.hostname)},
-                {k: '平台', v: txt(os.platform)},
-                {k: '架构', v: txt(os.arch)},
-                {k: '内核', v: txt(os.kernel)},
-                {k: '系统代号', v: txt(os.codename)},
-                {k: '构建版本', v: txt(os.build)},
-                {k: 'UEFI', v: yesNo(os.uefi)},
-                {k: '虚拟化', v: yesNo(os.hypervizor)},
-                {k: '远程会话', v: yesNo(os.remoteSession)},
+            <InfoCard icon={<Monitor size={18} color="#3b82f6" />} color="#3b82f6" title={t('操作系统')} subtitle={`${os.distro} ${os.release}`} items={[
+                {k: t('主机名'), v: txt(os.hostname)},
+                {k: t('平台'), v: txt(os.platform)},
+                {k: t('架构'), v: txt(os.arch)},
+                {k: t('内核'), v: txt(os.kernel)},
+                {k: t('系统代号'), v: txt(os.codename)},
+                {k: t('构建版本'), v: txt(os.build)},
+                {k: 'UEFI', v: yesNo(os.uefi, t)},
+                {k: t('虚拟化'), v: yesNo(os.hypervizor, t)},
+                {k: t('远程会话'), v: yesNo(os.remoteSession, t)},
             ]} twoColumn={twoColumn} />
-            <InfoCard icon={<CircuitBoard size={18} color="#22c55e" />} color="#22c55e" title="主板" subtitle={hardware.baseboard?.model || '-'} items={[
-                {k: '厂商', v: txt(hardware.baseboard?.manufacturer)},
-                {k: '型号', v: txt(hardware.baseboard?.model)},
-                {k: '版本', v: txt(hardware.baseboard?.version)},
-                {k: '序列号', v: txt(hardware.baseboard?.serial)},
-                {k: '资产标签', v: txt(hardware.baseboard?.assetTag)},
+            <InfoCard icon={<CircuitBoard size={18} color="#22c55e" />} color="#22c55e" title={t('主板')} subtitle={hardware.baseboard?.model || '-'} items={[
+                {k: t('厂商'), v: txt(hardware.baseboard?.manufacturer)},
+                {k: t('型号'), v: txt(hardware.baseboard?.model)},
+                {k: t('版本'), v: txt(hardware.baseboard?.version)},
+                {k: t('序列号'), v: txt(hardware.baseboard?.serial)},
+                {k: t('资产标签'), v: txt(hardware.baseboard?.assetTag)},
             ]} twoColumn={twoColumn} />
             <InfoCard icon={<Microchip size={18} color="#f59e0b" />} color="#f59e0b" title="BIOS" subtitle={hardware.bios?.vendor || '-'} items={[
-                {k: '厂商', v: txt(hardware.bios?.vendor)},
-                {k: '版本', v: txt(hardware.bios?.version)},
-                {k: '发布日期', v: txt(hardware.bios?.releaseDate)},
-                {k: 'Revision', v: txt(hardware.bios?.revision)},
+                {k: t('厂商'), v: txt(hardware.bios?.vendor)},
+                {k: t('版本'), v: txt(hardware.bios?.version)},
+                {k: t('发布日期'), v: txt(hardware.bios?.releaseDate)},
+                {k: t('修订'), v: txt(hardware.bios?.revision)},
             ]} twoColumn={twoColumn} />
-            <InfoCard icon={<Server size={18} color="#6366f1" />} color="#6366f1" title="机型" subtitle={hardware.system?.manufacturer || '-'} items={[
-                {k: '型号', v: txt(hardware.system?.model)},
-                {k: '版本', v: txt(hardware.system?.version)},
-                {k: '序列号', v: txt(hardware.system?.serial)},
+            <InfoCard icon={<Server size={18} color="#6366f1" />} color="#6366f1" title={t('机型')} subtitle={hardware.system?.manufacturer || '-'} items={[
+                {k: t('型号'), v: txt(hardware.system?.model)},
+                {k: t('版本'), v: txt(hardware.system?.version)},
+                {k: t('序列号'), v: txt(hardware.system?.serial)},
                 {k: 'SKU', v: txt(hardware.system?.sku)},
                 {k: 'UUID', v: txt(hardware.system?.uuid)},
-                {k: '虚拟化', v: yesNo(hardware.system?.virtual)},
+                {k: t('虚拟化'), v: yesNo(hardware.system?.virtual, t)},
             ]} twoColumn={twoColumn} />
             {netIfaces.length > 0 && (
-                <InfoCard icon={<Network size={18} color="#0ea5e9" />} color="#0ea5e9" title="网络接口" subtitle={`${netIfaces.length} 个接口`} items={netIfaces.flatMap((n, i) => ([
-                    {k: `接口 ${i + 1}`, v: `${txt(n.iface)}${n.default ? ' (默认)' : ''}${n.virtual ? ' · 虚拟' : ''}`},
+                <InfoCard icon={<Network size={18} color="#0ea5e9" />} color="#0ea5e9" title={t('网络接口')} subtitle={t('{count} 个接口', {count: netIfaces.length})} items={netIfaces.flatMap((n, i) => ([
+                    {k: t('接口 {index}', {index: i + 1}), v: t('{iface}{defaultSuffix}{virtualSuffix}', {
+                        iface: txt(n.iface),
+                        defaultSuffix: n.default ? t(' (默认)') : '',
+                        virtualSuffix: n.virtual ? t(' · 虚拟') : '',
+                    })},
                     {k: `IPv4 ${i + 1}`, v: txt(n.ip4)},
                     {k: `MAC ${i + 1}`, v: txt(n.mac)},
-                    {k: `速率 ${i + 1}`, v: n.speed ? `${n.speed} Mbps` : '-'},
+                    {k: t('速率 {index}', {index: i + 1}), v: n.speed ? `${n.speed} Mbps` : '-'},
                     {k: `MTU ${i + 1}`, v: txt(n.mtu)},
                 ]))} twoColumn={twoColumn} />
             )}
             {gpus && gpus.length > 0 && (
-                <InfoCard icon={<Monitor size={18} color="#f97316" />} color="#f97316" title="显卡" subtitle={`${gpus.length} 个`} items={gpus.flatMap((g, i) => ([
-                    {k: `显卡 ${i + 1}`, v: `${txt(g.vendor)} ${txt(g.model)}`},
-                    {k: `显存 ${i + 1}`, v: g.vram ? `${g.vram} MB` : '-'},
-                    {k: `驱动 ${i + 1}`, v: txt(g.driverVersion)},
+                <InfoCard icon={<Monitor size={18} color="#f97316" />} color="#f97316" title={t('显卡')} subtitle={t('{count} 个', {count: gpus.length})} items={gpus.flatMap((g, i) => ([
+                    {k: t('显卡 {index}', {index: i + 1}), v: `${txt(g.vendor)} ${txt(g.model)}`},
+                    {k: t('显存 {index}', {index: i + 1}), v: g.vram ? `${g.vram} MB` : '-'},
+                    {k: t('驱动 {index}', {index: i + 1}), v: txt(g.driverVersion)},
                 ]))} twoColumn={twoColumn} />
             )}
         </View>
@@ -470,32 +499,32 @@ function BasicTab({staticInfo, twoColumn}: {staticInfo?: IStaticInfo; twoColumn:
 }
 
 /** 根据 label 语义返回对应的小图标（颜色加深，保证可读性） */
-function labelIcon(label: string) {
+function labelIcon(label: string, color: string) {
     const l = label.toLowerCase();
-    const c = '#64748b';
+    const c = color;
     const S = 13;
     if (l.includes('架构') || l.includes('arch') || l.includes('uefi')) return <CircuitBoard size={S} color={c} />;
     if (l.includes('内核') || l.includes('kernel')) return <Terminal size={S} color={c} />;
-    if (l.includes('主机')) return <Server size={S} color={c} />;
-    if (l.includes('厂商')) return <Factory size={S} color={c} />;
-    if (l.includes('序列号') || l.includes('uuid') || l.includes('sku') || l.includes('mac') || l.includes('代号')) return <Tag size={S} color={c} />;
-    if (l.includes('版本') || l.includes('revision') || l.includes('驱动')) return <FileText size={S} color={c} />;
-    if (l.includes('日期')) return <Calendar size={S} color={c} />;
-    if (l.includes('频率') || l.includes('速率') || l.includes('调速')) return <Gauge size={S} color={c} />;
-    if (l.includes('温度')) return <Thermometer size={S} color={c} />;
-    if (l.includes('处理器') || l.includes('核')) return <Cpu size={S} color={c} />;
-    if (l.includes('内存') || l.includes('缓存') || l.includes('显存') || l.includes('插槽')) return <MemoryStick size={S} color={c} />;
-    if (l.includes('磁盘') || l.includes('swap') || l.includes('容量')) return <HardDrive size={S} color={c} />;
-    if (l.includes('型号') || l.includes('规格')) return <Box size={S} color={c} />;
-    if (l.includes('虚拟化') || l.includes('平台')) return <Monitor size={S} color={c} />;
-    if (l.includes('使用率') || l.includes('状态')) return <Activity size={S} color={c} />;
-    if (l.includes('连接') || l.includes('网络') || l.includes('接口') || l.includes('ipv4') || l.includes('远程')) return <Network size={S} color={c} />;
-    if (l.includes('端点')) return <Link size={S} color={c} />;
-    if (l.includes('容器')) return <Container size={S} color={c} />;
-    if (l.includes('运行中')) return <Play size={S} color={c} />;
-    if (l.includes('暂停')) return <Pause size={S} color={c} />;
-    if (l.includes('停止')) return <Square size={S} color={c} />;
-    if (l.includes('镜像')) return <Layers size={S} color={c} />;
+    if (l.includes('主机') || l.includes('hostname')) return <Server size={S} color={c} />;
+    if (l.includes('厂商') || l.includes('manufacturer')) return <Factory size={S} color={c} />;
+    if (l.includes('序列号') || l.includes('uuid') || l.includes('sku') || l.includes('mac') || l.includes('代号') || l.includes('serial') || l.includes('codename')) return <Tag size={S} color={c} />;
+    if (l.includes('版本') || l.includes('version') || l.includes('revision') || l.includes('驱动') || l.includes('driver')) return <FileText size={S} color={c} />;
+    if (l.includes('日期') || l.includes('date')) return <Calendar size={S} color={c} />;
+    if (l.includes('频率') || l.includes('速率') || l.includes('调速') || l.includes('frequency') || l.includes('speed') || l.includes('governor')) return <Gauge size={S} color={c} />;
+    if (l.includes('温度') || l.includes('temperature')) return <Thermometer size={S} color={c} />;
+    if (l.includes('处理器') || l.includes('核') || l.includes('processor') || l.includes('core')) return <Cpu size={S} color={c} />;
+    if (l.includes('内存') || l.includes('缓存') || l.includes('显存') || l.includes('插槽') || l.includes('memory') || l.includes('cache') || l.includes('vram') || l.includes('slot')) return <MemoryStick size={S} color={c} />;
+    if (l.includes('磁盘') || l.includes('swap') || l.includes('容量') || l.includes('disk') || l.includes('capacity')) return <HardDrive size={S} color={c} />;
+    if (l.includes('型号') || l.includes('规格') || l.includes('model') || l.includes('form factor')) return <Box size={S} color={c} />;
+    if (l.includes('虚拟化') || l.includes('平台') || l.includes('virtualization') || l.includes('platform')) return <Monitor size={S} color={c} />;
+    if (l.includes('使用率') || l.includes('状态') || l.includes('usage') || l.includes('status')) return <Activity size={S} color={c} />;
+    if (l.includes('连接') || l.includes('网络') || l.includes('接口') || l.includes('ipv4') || l.includes('远程') || l.includes('connection') || l.includes('network') || l.includes('interface') || l.includes('remote')) return <Network size={S} color={c} />;
+    if (l.includes('端点') || l.includes('endpoint')) return <Link size={S} color={c} />;
+    if (l.includes('容器') || l.includes('container')) return <Container size={S} color={c} />;
+    if (l.includes('运行中') || l.includes('running')) return <Play size={S} color={c} />;
+    if (l.includes('暂停') || l.includes('paused')) return <Pause size={S} color={c} />;
+    if (l.includes('停止') || l.includes('stopped')) return <Square size={S} color={c} />;
+    if (l.includes('镜像') || l.includes('image')) return <Layers size={S} color={c} />;
     return <Info size={S} color={c} />;
 }
 
@@ -514,6 +543,7 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn, visibleRows =
     const [contentH, setContentH] = useState(0);
     const [viewH, setViewH] = useState(0);
     const {width} = useWindowDimensions();
+    const {colors} = usePanel();
     // 内部布局只由屏幕宽度决定：单列展示模式只改变卡片宽度，不应变成移动端上下结构
     const compactScreen = width < 900;
 
@@ -528,14 +558,14 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn, visibleRows =
 
     return (
         <View style={{width: twoColumn ? '49.5%' : '100%'}}>
-            <Card className="gap-2 p-4" style={{borderRadius: 12}}>
+            <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card}}>
                 <View className="flex flex-row items-center gap-2.5">
                     <View style={{width: 34, height: 34, borderRadius: 9, backgroundColor: color + '18', alignItems: 'center', justifyContent: 'center'}}>
                         {icon}
                     </View>
                     <View className="flex-1">
-                        <Typography className="text-[13px] font-semibold text-gray-800">{title}</Typography>
-                        <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 15}} numberOfLines={1}>{subtitle}</Typography>
+                        <Typography className="text-[13px] font-semibold" style={{color: colors.text}}>{title}</Typography>
+                        <Typography style={{fontSize: 11, lineHeight: 15, color: colors.textMuted}} numberOfLines={1}>{subtitle}</Typography>
                     </View>
                 </View>
 
@@ -570,15 +600,15 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn, visibleRows =
                                         {!compactScreen ? (
                                             <View style={{flexDirection: 'row', alignItems: 'center', height: '100%'}}>
                                                 <View className="flex flex-row items-center gap-1.5" style={{flexShrink: 1}}>
-                                                    {labelIcon(it.k)}
-                                                    <Typography className="text-gray-400" style={{fontSize: 13, lineHeight: 15}} numberOfLines={1}>
+                                                    {labelIcon(it.k, colors.textMuted)}
+                                                    <Typography style={{fontSize: 13, lineHeight: 15, color: colors.textMuted}} numberOfLines={1}>
                                                         {it.k}
                                                     </Typography>
                                                 </View>
                                                 <View style={{flex: 1, minWidth: 0, marginLeft: 8}}>
                                                     <Typography
-                                                        className="font-semibold text-gray-700 text-right"
-                                                        style={{fontSize: 12, lineHeight: 16, letterSpacing: 0.2}}
+                                                        className="font-semibold text-right"
+                                                        style={{fontSize: 12, lineHeight: 16, letterSpacing: 0.2, color: colors.textSecondary}}
                                                         numberOfLines={1}
                                                     >
                                                         {it.v}
@@ -588,14 +618,14 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn, visibleRows =
                                         ) : (
                                             <View style={{height: '100%', justifyContent: 'center'}}>
                                                 <View className="flex flex-row items-center gap-1.5">
-                                                    {labelIcon(it.k)}
-                                                    <Typography className="text-gray-400" style={{fontSize: 13, lineHeight: 15}} numberOfLines={1}>
+                                                    {labelIcon(it.k, colors.textMuted)}
+                                                    <Typography style={{fontSize: 13, lineHeight: 15, color: colors.textMuted}} numberOfLines={1}>
                                                         {it.k}
                                                     </Typography>
                                                 </View>
                                                 <Typography
-                                                    className="font-semibold text-gray-700"
-                                                    style={{fontSize: 12, lineHeight: 16, letterSpacing: 0.2, marginTop: 0}}
+                                                    className="font-semibold"
+                                                    style={{fontSize: 12, lineHeight: 16, letterSpacing: 0.2, marginTop: 0, color: colors.textSecondary}}
                                                     numberOfLines={1}
                                                 >
                                                     {it.v}
@@ -612,9 +642,9 @@ function InfoCard({icon, color, title, subtitle, items, twoColumn, visibleRows =
                     {overflow && (
                         <View
                             pointerEvents="none"
-                            style={{position: 'absolute', right: 0, top: 0, width: 4, height: viewH, borderRadius: 2, backgroundColor: '#eef1f5'}}
+                            style={{position: 'absolute', right: 0, top: 0, width: 4, height: viewH, borderRadius: 2, backgroundColor: colors.border}}
                         >
-                            <View style={{position: 'absolute', top: thumbY, width: 4, height: thumbH, borderRadius: 2, backgroundColor: '#c3cad4'}} />
+                            <View style={{position: 'absolute', top: thumbY, width: 4, height: thumbH, borderRadius: 2, backgroundColor: colors.borderStrong}} />
                         </View>
                     )}
                 </View>
@@ -636,11 +666,19 @@ function toChartSeries(result: IHistoryResult | null, pick?: (name: string) => b
     }));
 }
 
+/** 仅复制用于展示的系列名，保留历史数据中的中文内部标识与匹配逻辑 */
+function MonitorLineChart({series, ...props}: React.ComponentProps<typeof LineChart>) {
+    const {t, lang} = usePanel();
+    const displaySeries = series.map(s => ({...s, name: translateSeriesName(lang, s.name, t)}));
+    return <LineChart {...props} series={displaySeries} />;
+}
+
 // ===================== 核心标签（CPU + 内存） =====================
 function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
     cpu?: ICpuUsageInfo; mem?: IMemUsageInfo; staticInfo?: IStaticInfo;
     cpuHistory: IHistoryResult | null; memHistory: IHistoryResult | null; twoColumn: boolean;
 }) {
+    const {t, colors} = usePanel();
     const [coreView, setCoreView] = useState<'line' | 'grid'>('line');
     const coreSeries = toChartSeries(cpuHistory, n => n.startsWith('核心'));
     return (
@@ -648,51 +686,57 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
             {/* 静态信息在上（CPU / 内存尽量展示更多细节） */}
             <View style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, justifyContent: 'space-between'}}>
                 <InfoCard icon={<Cpu size={18} color="#8b5cf6" />} color="#8b5cf6" title="CPU" subtitle={staticInfo?.cpu?.brand || '-'} items={[
-                    {k: '厂商', v: txt(staticInfo?.cpu?.manufacturer)},
-                    {k: '型号', v: txt(staticInfo?.cpu?.model)},
-                    {k: '物理核 / 逻辑核', v: staticInfo?.cpu ? `${staticInfo.cpu.physicalCores} / ${staticInfo.cpu.cores}` : '-'},
-                    {k: '能效核 / 性能核', v: staticInfo?.cpu ? `${staticInfo.cpu.efficiencyCores ?? '-'} / ${staticInfo.cpu.performanceCores ?? '-'}` : '-'},
-                    {k: '处理器数量', v: txt(staticInfo?.cpu?.processors)},
-                    {k: '插槽', v: txt(staticInfo?.cpu?.socket)},
-                    {k: '频率范围', v: staticInfo?.cpu ? `${staticInfo.cpu.speedMin} - ${staticInfo.cpu.speedMax} GHz` : '-'},
-                    {k: '当前频率', v: cpu ? `${cpu.currentSpeed} MHz` : '-'},
-                    {k: '温度', v: cpu && cpu.temperature != null ? `${cpu.temperature}℃` : '-'},
-                    {k: '电压', v: txt(staticInfo?.cpu?.voltage)},
+                    {k: t('厂商'), v: txt(staticInfo?.cpu?.manufacturer)},
+                    {k: t('型号'), v: txt(staticInfo?.cpu?.model)},
+                    {k: t('物理核 / 逻辑核'), v: staticInfo?.cpu ? `${staticInfo.cpu.physicalCores} / ${staticInfo.cpu.cores}` : '-'},
+                    {k: t('能效核 / 性能核'), v: staticInfo?.cpu ? `${staticInfo.cpu.efficiencyCores ?? '-'} / ${staticInfo.cpu.performanceCores ?? '-'}` : '-'},
+                    {k: t('处理器数量'), v: txt(staticInfo?.cpu?.processors)},
+                    {k: t('插槽'), v: txt(staticInfo?.cpu?.socket)},
+                    {k: t('频率范围'), v: staticInfo?.cpu ? `${staticInfo.cpu.speedMin} - ${staticInfo.cpu.speedMax} GHz` : '-'},
+                    {k: t('当前频率'), v: cpu ? `${cpu.currentSpeed} MHz` : '-'},
+                    {k: t('温度'), v: cpu && cpu.temperature != null ? `${cpu.temperature}℃` : '-'},
+                    {k: t('电压'), v: txt(staticInfo?.cpu?.voltage)},
                     {
-                        k: '一级缓存',
+                        k: t('一级缓存'),
                         v: staticInfo?.cpu?.cache ? formatBytes((staticInfo.cpu.cache.l1d || 0) + (staticInfo.cpu.cache.l1i || 0)) : '-',
                     },
-                    {k: '二级缓存', v: staticInfo?.cpu?.cache?.l2 ? formatBytes(staticInfo.cpu.cache.l2) : '-'},
-                    {k: '三级缓存', v: staticInfo?.cpu?.cache?.l3 ? formatBytes(staticInfo.cpu.cache.l3) : '-'},
-                    {k: '虚拟化', v: yesNo(staticInfo?.cpu?.virtualization)},
-                    {k: '调速器', v: txt(staticInfo?.cpu?.governor)},
-                    {k: '系列', v: txt(staticInfo?.cpu?.family)},
-                    {k: '步进', v: txt(staticInfo?.cpu?.stepping)},
-                    {k: '修订', v: txt(staticInfo?.cpu?.revision)},
+                    {k: t('二级缓存'), v: staticInfo?.cpu?.cache?.l2 ? formatBytes(staticInfo.cpu.cache.l2) : '-'},
+                    {k: t('三级缓存'), v: staticInfo?.cpu?.cache?.l3 ? formatBytes(staticInfo.cpu.cache.l3) : '-'},
+                    {k: t('虚拟化'), v: yesNo(staticInfo?.cpu?.virtualization, t)},
+                    {k: t('调速器'), v: txt(staticInfo?.cpu?.governor)},
+                    {k: t('系列'), v: txt(staticInfo?.cpu?.family)},
+                    {k: t('步进'), v: txt(staticInfo?.cpu?.stepping)},
+                    {k: t('修订'), v: txt(staticInfo?.cpu?.revision)},
                 ]} twoColumn={twoColumn} visibleRows={4} />
                 <InfoCard
                     icon={<MemoryStick size={18} color="#06b6d4" />}
                     color="#06b6d4"
-                    title="内存"
-                    subtitle={`${staticInfo?.mem?.length ?? 0} 条 · 共 ${formatBytes((staticInfo?.mem ?? []).reduce((a, m) => a + (m.size || 0), 0))}`}
+                    title={t('内存')}
+                    subtitle={t('{count} 条 · 共 {size}', {
+                        count: staticInfo?.mem?.length ?? 0,
+                        size: formatBytes((staticInfo?.mem ?? []).reduce((a, m) => a + (m.size || 0), 0)),
+                    })}
                     items={[
-                        {k: '使用率', v: mem ? `${mem.usagePercent.toFixed(1)}%` : '-'},
-                        {k: '已用 / 总量', v: mem ? `${formatBytes(mem.used)} / ${formatBytes(mem.total)}` : '-'},
-                        {k: '空闲', v: mem ? formatBytes(mem.free) : '-'},
-                        {k: '可用', v: mem ? formatBytes(mem.available) : '-'},
-                        {k: '活跃', v: mem ? formatBytes(mem.active) : '-'},
-                        {k: '缓存', v: mem ? formatBytes(mem.buffcache) : '-'},
-                        {k: '可回收', v: mem ? formatBytes(mem.reclaimable) : '-'},
-                        {k: 'Swap 使用', v: mem ? `${formatBytes(mem.swapUsed)} / ${formatBytes(mem.swapTotal)}` : '-'},
-                        {k: 'Swap 使用率', v: mem ? `${mem.swapUsagePercent.toFixed(1)}%` : '-'},
+                        {k: t('使用率'), v: mem ? `${mem.usagePercent.toFixed(1)}%` : '-'},
+                        {k: t('已用 / 总量'), v: mem ? `${formatBytes(mem.used)} / ${formatBytes(mem.total)}` : '-'},
+                        {k: t('空闲'), v: mem ? formatBytes(mem.free) : '-'},
+                        {k: t('可用'), v: mem ? formatBytes(mem.available) : '-'},
+                        {k: t('活跃'), v: mem ? formatBytes(mem.active) : '-'},
+                        {k: t('缓存'), v: mem ? formatBytes(mem.buffcache) : '-'},
+                        {k: t('可回收'), v: mem ? formatBytes(mem.reclaimable) : '-'},
+                        {k: t('Swap 使用'), v: mem ? `${formatBytes(mem.swapUsed)} / ${formatBytes(mem.swapTotal)}` : '-'},
+                        {k: t('Swap 使用率'), v: mem ? `${mem.swapUsagePercent.toFixed(1)}%` : '-'},
                         ...(staticInfo?.mem ?? []).flatMap((m, i) => ([
-                            {k: `插槽 ${i + 1}`, v: `${txt(m.bank)} · ${txt(m.type)}`},
-                            {k: `容量 ${i + 1}`, v: `${formatBytes(m.size)}${m.clockSpeed ? ' · ' + m.clockSpeed + 'MHz' : ''}`},
-                            {k: `规格 ${i + 1}`, v: `${txt(m.formFactor)}${m.ecc != null ? ' · ECC ' + (m.ecc ? '是' : '否') : ''}`},
-                            {k: `厂商 ${i + 1}`, v: txt(m.manufacturer)},
-                            {k: `型号 ${i + 1}`, v: txt(m.partNum)},
-                            {k: `序列号 ${i + 1}`, v: txt(m.serialNum)},
-                            {k: `电压 ${i + 1}`, v: m.voltageConfigured != null ? `${m.voltageConfigured} V` : '-'},
+                            {k: t('插槽 {index}', {index: i + 1}), v: `${txt(m.bank)} · ${txt(m.type)}`},
+                            {k: t('容量 {index}', {index: i + 1}), v: `${formatBytes(m.size)}${m.clockSpeed ? ' · ' + m.clockSpeed + 'MHz' : ''}`},
+                            {k: t('规格 {index}', {index: i + 1}), v: t('{formFactor}{eccSuffix}', {
+                                formFactor: txt(m.formFactor),
+                                eccSuffix: m.ecc != null ? ` · ECC ${m.ecc ? t('是') : t('否')}` : '',
+                            })},
+                            {k: t('厂商 {index}', {index: i + 1}), v: txt(m.manufacturer)},
+                            {k: t('型号 {index}', {index: i + 1}), v: txt(m.partNum)},
+                            {k: t('序列号 {index}', {index: i + 1}), v: txt(m.serialNum)},
+                            {k: t('电压 {index}', {index: i + 1}), v: m.voltageConfigured != null ? `${m.voltageConfigured} V` : '-'},
                         ])),
                     ]}
                     twoColumn={twoColumn}
@@ -702,40 +746,40 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
 
             {/* 历史曲线在下（数据来自 queryHistory 回填 + 实时拼接） */}
             <View style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, justifyContent: 'space-between'}}>
-                <ChartCard title="CPU 总使用率" unit="%" twoColumn={twoColumn} icon={<Cpu size={15} color="#8b5cf6" />}>
-                    <LineChart series={toChartSeries(cpuHistory, n => n === SeriesName.cpu.load)} height={190} unit="%" />
+                <ChartCard title={t('CPU 总使用率')} unit="%" twoColumn={twoColumn} icon={<Cpu size={15} color="#8b5cf6" />}>
+                    <MonitorLineChart series={toChartSeries(cpuHistory, n => n === SeriesName.cpu.load)} height={190} unit="%" />
                 </ChartCard>
-                <ChartCard title="系统负载" twoColumn={twoColumn} icon={<Gauge size={15} color="#8b5cf6" />}>
-                    <LineChart series={toChartSeries(cpuHistory, n => LOAD_AVG_NAMES.includes(n))} height={190} />
+                <ChartCard title={t('系统负载')} twoColumn={twoColumn} icon={<Gauge size={15} color="#8b5cf6" />}>
+                    <MonitorLineChart series={toChartSeries(cpuHistory, n => LOAD_AVG_NAMES.includes(n))} height={190} />
                 </ChartCard>
-                <ChartCard title="CPU 负载分解" unit="%" twoColumn={twoColumn} icon={<Activity size={15} color="#8b5cf6" />}>
-                    <LineChart series={toChartSeries(cpuHistory, n => CPU_BREAKDOWN_NAMES.includes(n))} height={190} unit="%" />
+                <ChartCard title={t('CPU 负载分解')} unit="%" twoColumn={twoColumn} icon={<Activity size={15} color="#8b5cf6" />}>
+                    <MonitorLineChart series={toChartSeries(cpuHistory, n => CPU_BREAKDOWN_NAMES.includes(n))} height={190} unit="%" />
                 </ChartCard>
                 <ChartCard
-                    title="CPU 每核心使用率"
+                    title={t('CPU 每核心使用率')}
                     unit="%"
                     twoColumn={twoColumn}
                     icon={<Microchip size={15} color="#8b5cf6" />}
                     extra={<ViewToggle
                         value={coreView}
                         onChange={setCoreView}
-                        options={[{value: 'line', label: '曲线'}, {value: 'grid', label: '宫格'}]}
+                        options={[{value: 'line', label: t('曲线')}, {value: 'grid', label: t('宫格')}]}
                     />}
                 >
                     <View style={{height: CORE_CARD_CONTENT_H}}>
                         {coreView === 'line'
-                            ? <LineChart series={coreSeries} height={190} unit="%" />
+                            ? <MonitorLineChart series={coreSeries} height={190} unit="%" />
                             : <CoreGrid series={coreSeries} height={CORE_CARD_CONTENT_H} />}
                     </View>
                 </ChartCard>
-                <ChartCard title="内存使用率" unit="%" twoColumn={twoColumn} icon={<MemoryStick size={15} color="#06b6d4" />}>
-                    <LineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.usagePercent)} height={190} unit="%" />
+                <ChartCard title={t('内存使用率')} unit="%" twoColumn={twoColumn} icon={<MemoryStick size={15} color="#06b6d4" />}>
+                    <MonitorLineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.usagePercent)} height={190} unit="%" />
                 </ChartCard>
-                <ChartCard title="内存占用" unit="MB" twoColumn={twoColumn} icon={<Layers size={15} color="#06b6d4" />}>
-                    <LineChart series={toChartSeries(memHistory, n => MEM_OCCUPY_NAMES.includes(n))} height={190} unit="MB" />
+                <ChartCard title={t('内存占用')} unit="MB" twoColumn={twoColumn} icon={<Layers size={15} color="#06b6d4" />}>
+                    <MonitorLineChart series={toChartSeries(memHistory, n => MEM_OCCUPY_NAMES.includes(n))} height={190} unit="MB" />
                 </ChartCard>
-                <ChartCard title="Swap 使用" unit="MB" twoColumn={twoColumn} icon={<HardDrive size={15} color="#64748b" />}>
-                    <LineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.swapUsed)} height={190} unit="MB" />
+                <ChartCard title={t('Swap 使用')} unit="MB" twoColumn={twoColumn} icon={<HardDrive size={15} color={colors.textMuted} />}>
+                    <MonitorLineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.swapUsed)} height={190} unit="MB" />
                 </ChartCard>
             </View>
         </View>
@@ -756,6 +800,7 @@ function ViewToggle<T extends string>({value, options, onChange}: {
     options: {value: T; label: string}[];
     onChange: (v: T) => void;
 }) {
+    const {colors} = usePanel();
     const [barWidth, setBarWidth] = useState(0);
     const activeIdx = Math.max(0, options.findIndex(o => o.value === value));
     const slide = useRef(new Animated.Value(activeIdx)).current;
@@ -776,14 +821,14 @@ function ViewToggle<T extends string>({value, options, onChange}: {
             style={{
                 // 与卡片标题行高度（20）一致，避免 CPU 卡片比其它卡片高
                 width: 86, height: 20, borderRadius: 6, padding: 2,
-                backgroundColor: '#e8e8e8', flexDirection: 'row', position: 'relative',
+                backgroundColor: colors.elevated, flexDirection: 'row', position: 'relative',
             }}
         >
             {segWidth > 0 && (
                 <Animated.View
                     style={{
                         position: 'absolute', top: 2, bottom: 2, left: 2, width: segWidth,
-                        borderRadius: 4, backgroundColor: '#ffffff',
+                        borderRadius: 4, backgroundColor: colors.card,
                         transform: [{translateX: Animated.multiply(slide, segWidth)}],
                         shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 2, shadowOffset: {width: 0, height: 1},
                     }}
@@ -799,7 +844,7 @@ function ViewToggle<T extends string>({value, options, onChange}: {
                     >
                         <Text style={{
                             fontSize: 10, lineHeight: 14,
-                            color: active ? '#2563eb' : '#6b7280',
+                            color: active ? colors.primary : colors.textMuted,
                             fontWeight: active ? '600' : '400',
                         }}>
                             {o.label}
@@ -819,7 +864,7 @@ function coreIndexOf(name: string): number {
 /** 每核心使用率宫格：固定 0-100% 纵轴，按可用宽度排布，放不下时横向滚动 */
 function CoreGrid({series, height}: {series: ChartSeries[]; height: number}) {
     const {width: windowWidth} = useWindowDimensions();
-    const [boxWidth, setBoxWidth] = useState(0);
+    const {t, colors} = usePanel();
     const [scrollX, setScrollX] = useState(0);
     const [contentWidth, setContentWidth] = useState(0);
     const [viewWidth, setViewWidth] = useState(0);
@@ -849,14 +894,12 @@ function CoreGrid({series, height}: {series: ChartSeries[]; height: number}) {
     if (cores.length === 0) {
         return (
             <View style={{height, alignItems: 'center', justifyContent: 'center'}}>
-                <Text className="text-xs text-gray-400">暂无数据</Text>
+                <Text className="text-xs" style={{color: colors.textMuted}}>{t('暂无数据')}</Text>
             </View>
         );
     }
 
     const tileWidth = windowWidth < 900 ? 112 : 132;
-    const available = boxWidth > 0 ? boxWidth : Math.max(260, Math.min(windowWidth, 760) - 32);
-    const maxColumns = Math.max(1, Math.floor((available + CORE_GAP) / (tileWidth + CORE_GAP)));
     // 行数由固定内容高度决定，并给底部滚动条留出空间，保证宫格底边不被遮挡
     const gridHeight = height - CORE_SCROLLBAR_H;
     const rows = Math.max(1, Math.floor((gridHeight + CORE_GAP) / (CORE_TILE_H + CORE_GAP)));
@@ -877,10 +920,7 @@ function CoreGrid({series, height}: {series: ChartSeries[]; height: number}) {
     metrics.current = {x: scrollX, max: maxScroll, viewW: viewWidth, thumbW: thumbWidth};
 
     return (
-        <View
-            onLayout={e => setBoxWidth(e.nativeEvent.layout.width)}
-            style={{width: '100%', height}}
-        >
+        <View style={{width: '100%', height}}>
             <ScrollView
                 ref={scrollRef}
                 horizontal
@@ -907,12 +947,12 @@ function CoreGrid({series, height}: {series: ChartSeries[]; height: number}) {
                 <View style={{position: 'absolute', left: 0, right: 0, bottom: 0, height: CORE_SCROLLBAR_H, justifyContent: 'center'}}>
                     <View
                         {...scrollbarPan.panHandlers}
-                        style={{height: 4, borderRadius: 2, backgroundColor: '#eef1f5', position: 'relative', overflow: 'hidden'}}
+                        style={{height: 4, borderRadius: 2, backgroundColor: colors.border, position: 'relative', overflow: 'hidden'}}
                     >
                         <View
                             style={{
                                 position: 'absolute', left: thumbLeft, top: 0,
-                                width: thumbWidth, height: 4, borderRadius: 2, backgroundColor: '#cbd5e1',
+                                width: thumbWidth, height: 4, borderRadius: 2, backgroundColor: colors.borderStrong,
                             }}
                         />
                     </View>
@@ -923,6 +963,7 @@ function CoreGrid({series, height}: {series: ChartSeries[]; height: number}) {
 }
 
 function CoreTile({series, width}: {series: ChartSeries; width: number}) {
+    const {t, lang, colors} = usePanel();
     // 取最近 60 个采样点绘制趋势，纵轴固定 0-100%，各核心之间可直接比较
     const points = series.points.slice(-60);
     const current = points.length > 0 ? points[points.length - 1].value : 0;
@@ -934,19 +975,19 @@ function CoreTile({series, width}: {series: ChartSeries; width: number}) {
         <View
             style={{
                 width, height: CORE_TILE_H, paddingHorizontal: 8, paddingVertical: 6,
-                borderRadius: 8, borderWidth: 1, borderColor: '#eef2f7',
-                backgroundColor: '#fafbfc', justifyContent: 'space-between',
+                borderRadius: 8, borderWidth: 1, borderColor: colors.border,
+                backgroundColor: colors.cardAlt, justifyContent: 'space-between',
             }}
         >
             <View style={{flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}}>
-                <Text style={{fontSize: 10, lineHeight: 14, color: '#64748b'}}>{series.name}</Text>
-                <Text style={{fontSize: 11, lineHeight: 14, fontWeight: '600', color: '#1f2937'}}>
+                <Text style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{translateSeriesName(lang, series.name, t)}</Text>
+                <Text style={{fontSize: 11, lineHeight: 14, fontWeight: '600', color: colors.text}}>
                     {current.toFixed(1)}%
                 </Text>
             </View>
             <View style={{height: chartHeight}}>
                 <Svg width="100%" height={chartHeight} viewBox={`0 0 ${chartWidth} ${chartHeight}`} preserveAspectRatio="none">
-                    <SvgLine x1={0} y1={chartHeight / 2} x2={chartWidth} y2={chartHeight / 2} stroke="#e9edf3" strokeWidth={1} strokeDasharray="2 2" />
+                    <SvgLine x1={0} y1={chartHeight / 2} x2={chartWidth} y2={chartHeight / 2} stroke={colors.chartGrid} strokeWidth={1} strokeDasharray="2 2" />
                     {area ? <SvgPath d={area} fill="#3b82f6" fillOpacity={0.14} /> : null}
                     {line ? <SvgPath d={line} stroke="#3b82f6" strokeWidth={1.4} fill="none" strokeLinejoin="round" strokeLinecap="round" /> : null}
                 </Svg>
@@ -984,14 +1025,14 @@ function buildSparkPath(points: {ts: number; value: number}[], width: number, he
 type DiskLayoutItem = IStaticInfo['disk']['layout'][number];
 
 /** SMART 健康状态归一化 */
-function smartHealth(d: DiskLayoutItem): {label: string; color: string} {
+function smartHealth(d: DiskLayoutItem, t: Translate, colors: AppPalette): {label: string; color: string} {
     const passed = d.smartData?.smart_status?.passed;
-    if (passed === true) return {label: '正常', color: '#16a34a'};
-    if (passed === false) return {label: '异常', color: '#dc2626'};
+    if (passed === true) return {label: t('正常'), color: colors.success};
+    if (passed === false) return {label: t('异常'), color: colors.danger};
     const s = (d.smartStatus || '').toLowerCase();
-    if (s === 'ok' || s === 'passed') return {label: '正常', color: '#16a34a'};
-    if (s.includes('fail')) return {label: '异常', color: '#dc2626'};
-    return {label: d.smartStatus || '未知', color: '#94a3b8'};
+    if (s === 'ok' || s === 'passed') return {label: t('正常'), color: colors.success};
+    if (s.includes('fail')) return {label: t('异常'), color: colors.danger};
+    return {label: d.smartStatus ? t(d.smartStatus) : t('未知'), color: colors.textMuted};
 }
 
 /** 表格列定义（flex 用于宽屏铺满，w 用于窄屏固定列宽 + 横向滚动） */
@@ -1010,17 +1051,17 @@ const SMART_COLUMNS: {label: string; flex: number; w: number}[] = [
 const SMART_TABLE_W = SMART_COLUMNS.reduce((a, c) => a + c.w, 0) + 24;
 
 /** 单元格文本：单行省略；Web 悬停展示完整内容，移动端点击弹窗展示 */
-function CellText({text, dim, className = 'text-gray-600', textStyle, onHover}: {
+function CellText({text, dim, className, textStyle}: {
     text: string;
     dim: {flex?: number; width?: number};
     className?: string;
     textStyle?: any;
-    onHover?: (t: string | null) => void;
 }) {
+    const {colors} = usePanel();
     const [open, setOpen] = useState(false);
     const baseStyle = {minWidth: 0, paddingRight: 6, ...(dim.flex != null ? {flex: dim.flex} : {width: dim.width})} as any;
     const content = (
-        <Typography className={className} style={[{fontSize: 12, lineHeight: 16}, textStyle]} numberOfLines={1}>{text}</Typography>
+        <Typography className={className} style={[{fontSize: 12, lineHeight: 16, color: colors.textSecondary}, textStyle]} numberOfLines={1}>{text}</Typography>
     );
     const [hover, setHover] = useState(false);
     if (Platform.OS === 'web') {
@@ -1035,11 +1076,11 @@ function CellText({text, dim, className = 'text-gray-600', textStyle, onHover}: 
                         pointerEvents="none"
                         style={{
                             position: 'absolute', bottom: '100%', left: 0, marginBottom: 6, zIndex: 80,
-                            backgroundColor: '#0f172a', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4,
+                            backgroundColor: colors.codeBackground, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4,
                             minWidth: 80, maxWidth: 360,
                         }}
                     >
-                        <Typography style={{fontSize: 11, lineHeight: 15, color: '#ffffff'}}>{text}</Typography>
+                        <Typography style={{fontSize: 11, lineHeight: 15, color: colors.codeText}}>{text}</Typography>
                     </View>
                 )}
             </View>
@@ -1067,17 +1108,18 @@ function TableContainer({scroll, minWidth, children}: {scroll: boolean; minWidth
 
 /** 移动端点击截断单元格时的完整内容弹窗 */
 function TextPopover({text, visible, onClose}: {text: string; visible: boolean; onClose: () => void}) {
+    const {t, colors} = usePanel();
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-            <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 24}}>
-                <View style={{width: '100%', maxWidth: 420, backgroundColor: '#ffffff', borderRadius: 12, padding: 16, gap: 10}}>
-                    <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>完整内容</Typography>
-                    <Typography className="text-gray-600" style={{fontSize: 13, lineHeight: 20}}>{text}</Typography>
+            <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 24}}>
+                <View style={{width: '100%', maxWidth: 420, backgroundColor: colors.card, borderRadius: 12, padding: 16, gap: 10}}>
+                    <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{t('完整内容')}</Typography>
+                    <Typography style={{fontSize: 13, lineHeight: 20, color: colors.textSecondary}}>{text}</Typography>
                     <Pressable
                         onPress={onClose}
-                        style={{alignSelf: 'flex-end', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: '#eff6ff'}}
+                        style={{alignSelf: 'flex-end', paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: colors.primarySoftAlt}}
                     >
-                        <Typography className="text-blue-600" style={{fontSize: 12, lineHeight: 16}}>关闭</Typography>
+                        <Typography style={{fontSize: 12, lineHeight: 16, color: colors.primary}}>{t('关闭')}</Typography>
                     </Pressable>
                 </View>
             </View>
@@ -1095,8 +1137,8 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
     onRefreshSmart: () => void;
 }) {
     const [detail, setDetail] = useState<DiskLayoutItem | null>(null);
-    const [hoverTip, setHoverTip] = useState<string | null>(null);
     const {width} = useWindowDimensions();
+    const {t, colors} = usePanel();
     // 内部布局/表格只按实际屏幕宽度自适应，不受单列展示设置影响
     const compactScreen = width < 900;
     const layout = staticInfo?.disk?.layout ?? [];
@@ -1148,6 +1190,7 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
     };
 
     const colDim = (c: {flex: number; w: number}) => (compactScreen ? {width: c.w} : {flex: c.flex});
+    const smartColumns = SMART_COLUMNS.map(c => ({...c, label: t(c.label)}));
 
     return (
         <View className="gap-3">
@@ -1160,31 +1203,31 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
                 return (
                     <View key={`${d.device}-${i}`} style={{flexDirection: twoColumn ? 'row' : 'column', gap: 12, justifyContent: 'space-between'}}>
                         {/* 容量使用率卡片 */}
-                        <Card className="gap-2 p-4" style={{borderRadius: 12, width: cardW}}>
+                        <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card, width: cardW}}>
                             <View className="flex flex-row items-center gap-2 flex-wrap">
                                 <HardDrive size={15} color="#0ea5e9" />
-                                <Typography className="font-semibold text-gray-700" style={{fontSize: 14, lineHeight: 20}} numberOfLines={1}>
+                                <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.textSecondary}} numberOfLines={1}>
                                     {txt(d.name || d.device)}
                                 </Typography>
-                                <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 16}}>
+                                <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>
                                     {formatBytes(d.size)} · {txt(d.type)}
                                 </Typography>
                             </View>
-                            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 16}}>容量使用率</Typography>
-                            <LineChart series={capacitySeriesOf(d)} height={chartH} unit="%" />
+                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>{t('容量使用率')}</Typography>
+                            <MonitorLineChart series={capacitySeriesOf(d)} height={chartH} unit="%" />
                         </Card>
 
                         {/* 读写 IO 卡片 */}
-                        <Card className="gap-2 p-4" style={{borderRadius: 12, width: cardW}}>
+                        <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card, width: cardW}}>
                             <View className="flex flex-row items-center gap-2 flex-wrap">
                                 <HardDrive size={15} color="#f59e0b" />
-                                <Typography className="font-semibold text-gray-700" style={{fontSize: 14, lineHeight: 20}} numberOfLines={1}>
+                                <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.textSecondary}} numberOfLines={1}>
                                     {txt(d.name || d.device)} IO
                                 </Typography>
-                                {!r.own && <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>系统汇总</Typography>}
+                                {!r.own && <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{t('系统汇总')}</Typography>}
                             </View>
-                            <Typography className="text-gray-500" style={{fontSize: 11, lineHeight: 16}}>读写 IO 速率</Typography>
-                            <LineChart series={ioSeriesOf(d)} height={chartH} unit="MB/s" />
+                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>{t('读写 IO 速率')}</Typography>
+                            <MonitorLineChart series={ioSeriesOf(d)} height={chartH} unit="MB/s" />
                         </Card>
                     </View>
                 );
@@ -1192,37 +1235,37 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
 
             {/* 2. 硬盘挂载点及容量 */}
             {disk && disk.fsSize.length > 0 && (
-                <Card className="gap-2 p-4" style={{borderRadius: 12}}>
+                <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card}}>
                     <View className="flex flex-row items-center gap-2">
                         <HardDrive size={15} color="#0ea5e9" />
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>硬盘挂载点及容量</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{t('硬盘挂载点及容量')}</Typography>
                     </View>
                     <Separator variant="thin" />
                     {disk.fsSize.map(f => (
                         <View key={f.mount} className="gap-1 py-1">
                             <View className="flex flex-row justify-between">
-                                <Typography className="text-gray-600" style={{fontSize: 11}}>{f.mount} ({f.type})</Typography>
-                                <Typography className="text-gray-500" style={{fontSize: 10}}>{f.use.toFixed(1)}% ({formatBytes(f.used)} / {formatBytes(f.size)})</Typography>
+                                <Typography style={{fontSize: 11, color: colors.textSecondary}}>{f.mount} ({f.type})</Typography>
+                                <Typography style={{fontSize: 10, color: colors.textMuted}}>{f.use.toFixed(1)}% ({formatBytes(f.used)} / {formatBytes(f.size)})</Typography>
                             </View>
-                            <ProgressBar percent={f.use} color={f.use > 90 ? '#ef4444' : f.use > 70 ? '#f59e0b' : '#3b82f6'} />
+                            <ProgressBar percent={f.use} color={f.use > 90 ? colors.danger : f.use > 70 ? colors.warning : colors.primary} />
                         </View>
                     ))}
                 </Card>
             )}
             {(!disk || disk.fsSize.length === 0) && (staticInfo?.disk?.block?.length ?? 0) > 0 && (
-                <Card className="gap-2 p-4" style={{borderRadius: 12}}>
+                <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card}}>
                     <View className="flex flex-row items-center gap-2">
                         <HardDrive size={15} color="#0ea5e9" />
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>硬盘挂载点及容量</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{t('硬盘挂载点及容量')}</Typography>
                     </View>
                     <Separator variant="thin" />
                     {staticInfo!.disk.block!.map((b, i) => (
                         <View key={b.name ?? b.identifier ?? i} className="flex flex-row items-center justify-between py-1">
                             <View className="flex flex-row items-center gap-1.5">
-                                <HardDrive size={13} color="#64748b" />
-                                <Typography className="text-gray-500" style={{fontSize: 10}}>{b.mount || b.name || b.identifier}</Typography>
+                                <HardDrive size={13} color={colors.textMuted} />
+                                <Typography style={{fontSize: 10, color: colors.textMuted}}>{b.mount || b.name || b.identifier}</Typography>
                             </View>
-                            <Typography className="font-medium text-gray-700" style={{fontSize: 11}}>
+                            <Typography className="font-medium" style={{fontSize: 11, color: colors.textSecondary}}>
                                 {b.size ? formatBytes(b.size) : '-'}{b.fsType ? ` · ${b.fsType}` : ''}
                             </Typography>
                         </View>
@@ -1231,18 +1274,18 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
             )}
 
             {/* 3. SMART 信息表格：点击行打开侧边详情 */}
-            <Card className="gap-2 p-4" style={{borderRadius: 12, position: 'relative', overflow: 'visible'}}>
+            <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card, position: 'relative', overflow: 'visible'}}>
                 <View className="flex flex-row items-center justify-between" style={{gap: 8, flexWrap: 'wrap'}}>
                     <View className="flex flex-row items-center gap-2" style={{flexShrink: 1}}>
                         <Activity size={15} color="#0ea5e9" />
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 13, lineHeight: 18}}>硬盘 SMART 信息</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 13, lineHeight: 18, color: colors.text}}>{t('硬盘 SMART 信息')}</Typography>
                         {!compactScreen && (
-                            <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 16}}>点击行查看详情</Typography>
+                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>{t('点击行查看详情')}</Typography>
                         )}
                     </View>
                     <View className="flex flex-row items-center" style={{gap: 8}}>
-                        <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 16}}>
-                            {staticInfo?.collectedAt ? `更新于 ${formatSmartTime(staticInfo.collectedAt)}` : 'SMART 尚未上报'}
+                        <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>
+                            {staticInfo?.collectedAt ? t('更新于 {time}', {time: formatSmartTime(staticInfo.collectedAt)}) : t('SMART 尚未上报')}
                         </Typography>
                         <Pressable
                             onPress={onRefreshSmart}
@@ -1250,81 +1293,67 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
                             style={{
                                 flexDirection: 'row', alignItems: 'center', gap: 4,
                                 paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6,
-                                backgroundColor: '#eff6ff', opacity: refreshingSmart ? 0.6 : 1,
+                                backgroundColor: colors.primarySoftAlt, opacity: refreshingSmart ? 0.6 : 1,
                             }}
                         >
-                            <RefreshCw size={11} color="#0ea5e9" />
-                            <Typography className="text-blue-600" style={{fontSize: 11, lineHeight: 16}}>
-                                {refreshingSmart ? '刷新中' : '刷新'}
+                            <RefreshCw size={11} color={colors.primary} />
+                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.primary}}>
+                                {refreshingSmart ? t('刷新中') : t('刷新')}
                             </Typography>
                         </Pressable>
                     </View>
                 </View>
                 {smartRefreshError && (
-                    <Typography className="text-red-500" style={{fontSize: 11, lineHeight: 16}} numberOfLines={2}>
-                        SMART 刷新失败：{smartRefreshError}
+                    <Typography style={{fontSize: 11, lineHeight: 16, color: colors.danger}} numberOfLines={2}>
+                        {t('SMART 刷新失败：{error}', {error: smartRefreshError})}
                     </Typography>
                 )}
                 <Separator variant="thin" />
-                {hoverTip && (
-                    <View
-                        pointerEvents="none"
-                        style={{
-                            position: 'absolute', left: 12, right: 12, top: 46, zIndex: 40,
-                            backgroundColor: '#0f172a', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5,
-                        }}
-                    >
-                        <Typography style={{fontSize: 11, lineHeight: 16, color: '#ffffff'}}>{hoverTip}</Typography>
-                    </View>
-                )}
                 {layout.length === 0 ? (
-                    <Typography className="text-gray-400 py-2" style={{fontSize: 12, lineHeight: 16}}>暂无硬盘信息</Typography>
+                    <Typography className="py-2" style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}}>{t('暂无硬盘信息')}</Typography>
                 ) : (
                     <TableContainer scroll={compactScreen} minWidth={SMART_TABLE_W}>
                         <View style={{width: '100%'}}>
-                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: '#f8fafc', borderRadius: 6, paddingHorizontal: 8}}>
-                                {SMART_COLUMNS.map(c => (
+                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: colors.cardAlt, borderRadius: 6, paddingHorizontal: 8}}>
+                                {smartColumns.map(c => (
                                     <View key={c.label} style={{...colDim(c), minWidth: 0}}>
-                                        <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}} numberOfLines={1}>{c.label}</Typography>
+                                        <Typography style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}} numberOfLines={1}>{c.label}</Typography>
                                     </View>
                                 ))}
                                 <View style={{width: 16}} />
                             </View>
                         {layout.map((d, i) => {
-                            const health = smartHealth(d);
+                            const health = smartHealth(d, t, colors);
                             return (
                                 <Pressable
                                     key={`${d.device}-${i}`}
                                     onPress={() => setDetail(d)}
                                     className="flex flex-row items-center"
-                                    style={{height: 36, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9'}}
+                                    style={{height: 36, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                                 >
-                                    <CellText text={txt(d.device)} dim={colDim(SMART_COLUMNS[0])} onHover={setHoverTip} />
-                                    <CellText text={txt(d.name || d.vendor)} dim={colDim(SMART_COLUMNS[1])} className="text-gray-700" onHover={setHoverTip} />
-                                    <CellText text={txt(d.serialNum)} dim={colDim(SMART_COLUMNS[2])} onHover={setHoverTip} />
-                                    <CellText text={formatBytes(d.size)} dim={colDim(SMART_COLUMNS[3])} onHover={setHoverTip} />
-                                    <CellText text={txt(d.type)} dim={colDim(SMART_COLUMNS[4])} onHover={setHoverTip} />
-                                    <CellText text={txt(d.interfaceType)} dim={colDim(SMART_COLUMNS[5])} onHover={setHoverTip} />
+                                    <CellText text={txt(d.device)} dim={colDim(SMART_COLUMNS[0])} />
+                                    <CellText text={txt(d.name || d.vendor)} dim={colDim(SMART_COLUMNS[1])} />
+                                    <CellText text={txt(d.serialNum)} dim={colDim(SMART_COLUMNS[2])} />
+                                    <CellText text={formatBytes(d.size)} dim={colDim(SMART_COLUMNS[3])} />
+                                    <CellText text={txt(d.type)} dim={colDim(SMART_COLUMNS[4])} />
+                                    <CellText text={txt(d.interfaceType)} dim={colDim(SMART_COLUMNS[5])} />
                                     <CellText
                                         text={health.label}
                                         dim={colDim(SMART_COLUMNS[6])}
-                                        className="font-medium text-gray-600"
+                                        className="font-medium"
                                         textStyle={{color: health.color}}
-                                        onHover={setHoverTip}
                                     />
-                                    <CellText text={d.temperature != null ? `${d.temperature}℃` : '-'} dim={colDim(SMART_COLUMNS[7])} onHover={setHoverTip} />
+                                    <CellText text={d.temperature != null ? `${d.temperature}℃` : '-'} dim={colDim(SMART_COLUMNS[7])} />
                                     <CellText
-                                        text={d.smartData?.power_on_time?.hours != null ? formatPowerOnHours(d.smartData.power_on_time.hours) : '-'}
+                                        text={d.smartData?.power_on_time?.hours != null ? formatPowerOnHours(d.smartData.power_on_time.hours, t) : '-'}
                                         dim={colDim(SMART_COLUMNS[8])}
-                                        onHover={setHoverTip}
                                     />
                                     <CellText
                                         text={d.smartData?.power_cycle_count != null ? String(d.smartData.power_cycle_count) : '-'}
                                         dim={colDim(SMART_COLUMNS[9])}
-                                        onHover={setHoverTip}
                                     />
                                     <Pressable style={{width: 16, alignItems: 'flex-end'}} onPress={() => setDetail(d)}>
-                                        <ChevronRight size={14} color="#94a3b8" />
+                                        <ChevronRight size={14} color={colors.textFaint} />
                                     </Pressable>
                                 </Pressable>
                             );
@@ -1364,17 +1393,18 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
 }) {
     const live = net ?? [];
     const ifaces = (staticInfo?.network ?? []).filter(n => !n.internal);
-    const [hoverTip, setHoverTip] = useState<string | null>(null);
     const {width} = useWindowDimensions();
+    const {t, colors} = usePanel();
     const compactScreen = width < 900;
     const colDim = (c: {flex: number; w: number}) => (compactScreen ? {width: c.w} : {flex: c.flex});
+    const netColumns = NET_COLUMNS.map(c => ({...c, label: t(c.label)}));
 
     // 表格行：优先使用静态信息，缺失时回退实时接口名
     const rows: string[][] = ifaces.length > 0
         ? ifaces.map(n => ([
             txt(n.iface), txt(n.operstate), txt(n.ip4), txt(n.ip4subnet), txt(n.ip6), txt(n.mac),
             n.speed ? `${n.speed} Mbps` : '-', txt(n.mtu), txt(n.duplex), txt(n.type),
-            yesNo(n.default), yesNo(n.virtual), yesNo(n.dhcp), txt(n.dnsSuffix),
+            yesNo(n.default, t), yesNo(n.virtual, t), yesNo(n.dhcp, t), txt(n.dnsSuffix),
         ]))
         : live.map(n => ([
             txt(n.iface), txt(n.operstate), '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-',
@@ -1382,35 +1412,24 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
 
     return (
         <View className="gap-3">
-            <Card className="gap-2 p-4" style={{borderRadius: 12, position: 'relative', overflow: 'visible'}}>
+            <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card, position: 'relative', overflow: 'visible'}}>
                 <View className="flex flex-row items-center justify-between">
                     <View className="flex flex-row items-center gap-2">
                         <Network size={15} color="#0ea5e9" />
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 13, lineHeight: 18}}>网络接口信息</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 13, lineHeight: 18, color: colors.text}}>{t('网络接口信息')}</Typography>
                     </View>
-                    <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 16}}>{rows.length} 个接口</Typography>
+                    <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>{t('{count} 个接口', {count: rows.length})}</Typography>
                 </View>
                 <Separator variant="thin" />
-                {hoverTip && (
-                    <View
-                        pointerEvents="none"
-                        style={{
-                            position: 'absolute', left: 12, right: 12, top: 46, zIndex: 40,
-                            backgroundColor: '#0f172a', borderRadius: 6, paddingHorizontal: 8, paddingVertical: 5,
-                        }}
-                    >
-                        <Typography style={{fontSize: 11, lineHeight: 16, color: '#ffffff'}}>{hoverTip}</Typography>
-                    </View>
-                )}
                 {rows.length === 0 ? (
-                    <Typography className="text-gray-400 py-2" style={{fontSize: 12, lineHeight: 16}}>暂无网络接口信息</Typography>
+                    <Typography className="py-2" style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}}>{t('暂无网络接口信息')}</Typography>
                 ) : (
                     <TableContainer scroll={compactScreen} minWidth={NET_TABLE_W}>
                         <View style={{width: '100%'}}>
-                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: '#f8fafc', borderRadius: 6, paddingHorizontal: 8}}>
-                                {NET_COLUMNS.map(c => (
+                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: colors.cardAlt, borderRadius: 6, paddingHorizontal: 8}}>
+                                {netColumns.map(c => (
                                     <View key={c.label} style={{...colDim(c), minWidth: 0}}>
-                                        <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}} numberOfLines={1}>{c.label}</Typography>
+                                        <Typography style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}} numberOfLines={1}>{c.label}</Typography>
                                     </View>
                                 ))}
                             </View>
@@ -1418,15 +1437,14 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
                                 <View
                                     key={`${row[0]}-${i}`}
                                     className="flex flex-row items-center"
-                                    style={{height: 34, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9'}}
+                                    style={{height: 34, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                                 >
                                     {row.map((cell, j) => (
                                         <CellText
                                             key={j}
                                             text={cell}
                                             dim={colDim(NET_COLUMNS[j])}
-                                            className={j === 0 ? 'font-medium text-gray-700' : 'text-gray-600'}
-                                            onHover={setHoverTip}
+                                            className={j === 0 ? 'font-medium' : undefined}
                                         />
                                     ))}
                                 </View>
@@ -1448,12 +1466,12 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
                             icon={<Network size={15} color="#0ea5e9" />}
                             extra={
                                 <View className="flex flex-row items-center" style={{gap: 10}}>
-                                    <Typography className="text-gray-500" style={{fontSize: 10}}>↓ {formatByteRate(n.rxSec)}</Typography>
-                                    <Typography className="text-gray-500" style={{fontSize: 10}}>↑ {formatByteRate(n.txSec)}</Typography>
+                                    <Typography style={{fontSize: 10, color: colors.textMuted}}>↓ {formatByteRate(n.rxSec)}</Typography>
+                                    <Typography style={{fontSize: 10, color: colors.textMuted}}>↑ {formatByteRate(n.txSec)}</Typography>
                                 </View>
                             }
                         >
-                            <LineChart
+                            <MonitorLineChart
                                 series={toChartSeries(netHistory, name => name === SeriesName.net.rx(n.iface) || name === SeriesName.net.tx(n.iface))}
                                 height={170}
                                 unit="KB/s"
@@ -1495,6 +1513,7 @@ const SMART_FIELD_ICONS: Record<string, typeof Info> = {
 };
 
 function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: () => void}) {
+    const {t, colors} = usePanel();
     const sd = diskInfo.smartData;
     const attrs = sd?.ata_smart_attributes?.table ?? [];
     const nvme = sd?.nvme_smart_health_information_log;
@@ -1514,14 +1533,17 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
 
     const diag: {k: string; v: string}[] = [];
     if (sd) {
-        diag.push({k: 'SMART 状态', v: sd.smart_status?.passed ? '通过' : '异常'});
+        diag.push({k: 'SMART 状态', v: sd.smart_status?.passed ? t('通过') : t('异常')});
         if (sd.temperature?.current != null) diag.push({k: '当前温度', v: `${sd.temperature.current}℃`});
-        if (sd.power_on_time?.hours != null) diag.push({k: '通电时间', v: formatPowerOnHours(sd.power_on_time.hours)});
+        if (sd.power_on_time?.hours != null) diag.push({k: '通电时间', v: formatPowerOnHours(sd.power_on_time.hours, t)});
         if (sd.power_cycle_count != null) diag.push({k: '通电次数', v: String(sd.power_cycle_count)});
         if (sd.ata_smart_error_log?.summary) diag.push({k: '错误日志条数', v: String(sd.ata_smart_error_log.summary.count ?? 0)});
         if (selfTest) {
             diag.push({k: '自检次数', v: String(selfTest.count ?? 0)});
-            diag.push({k: '自检错误数', v: `${selfTest.error_count_total ?? 0}（过期 ${selfTest.error_count_outdated ?? 0}）`});
+            diag.push({k: '自检错误数', v: t('{total}（过期 {outdated}）', {
+                total: selfTest.error_count_total ?? 0,
+                outdated: selfTest.error_count_outdated ?? 0,
+            })});
         }
         if (nvme) {
             if (nvme.critical_warning != null) diag.push({k: '关键警告', v: String(nvme.critical_warning)});
@@ -1530,8 +1552,8 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
             if (nvme.media_errors != null) diag.push({k: '介质错误', v: String(nvme.media_errors)});
             if (nvme.unsafe_shutdowns != null) diag.push({k: '异常断电', v: String(nvme.unsafe_shutdowns)});
             if (nvme.num_err_log_entries != null) diag.push({k: '错误日志条数', v: String(nvme.num_err_log_entries)});
-            if (nvme.data_units_read != null) diag.push({k: '累计读取', v: `${nvme.data_units_read} 单位`});
-            if (nvme.data_units_written != null) diag.push({k: '累计写入', v: `${nvme.data_units_written} 单位`});
+            if (nvme.data_units_read != null) diag.push({k: '累计读取', v: t('{value} 单位', {value: nvme.data_units_read})});
+            if (nvme.data_units_written != null) diag.push({k: '累计写入', v: t('{value} 单位', {value: nvme.data_units_written})});
         }
     }
 
@@ -1540,36 +1562,36 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
             <View style={{flex: 1, alignItems: 'center', justifyContent: 'center'}}>
                 <Pressable
                     onPress={onClose}
-                    style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15,23,42,0.35)'}}
+                    style={{position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.backdrop}}
                 />
                 <View
                     style={Platform.OS === 'web' ? {
                         // Web：沿用右侧抽屉，占满高度
                         position: 'absolute', top: 0, right: 0, bottom: 0,
-                        width: '100%', maxWidth: 560, backgroundColor: '#ffffff',
+                        width: '100%', maxWidth: 560, backgroundColor: colors.card,
                         borderTopLeftRadius: 14, borderBottomLeftRadius: 14,
                         shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 18, shadowOffset: {width: -4, height: 0},
                     } : {
                         // App：改为居中弹出模态框，避免占满全高延伸到状态栏
                         // 注意：必须用确定高度（height），只给 maxHeight 时内部 flex:1 的 ScrollView 会被压成 0 高
                         width: '92%', maxWidth: 560, height: '85%',
-                        backgroundColor: '#ffffff', borderRadius: 14, overflow: 'hidden',
+                        backgroundColor: colors.card, borderRadius: 14, overflow: 'hidden',
                         shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 20, shadowOffset: {width: 0, height: 8},
                         elevation: 8,
                     }}
                 >
                     <View
                         className="flex flex-row items-center justify-between px-5"
-                        style={{height: 56, borderBottomWidth: 1, borderBottomColor: '#eef0f3'}}
+                        style={{height: 56, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                     >
                         <View style={{flex: 1}}>
-                            <Typography className="text-[14px] font-semibold text-gray-800" numberOfLines={1}>
+                            <Typography className="text-[14px] font-semibold" style={{color: colors.text}} numberOfLines={1}>
                                 {txt(diskInfo.name || diskInfo.device)}
                             </Typography>
-                            <Typography className="text-[10px] text-gray-400">SMART 详情</Typography>
+                            <Typography className="text-[10px]" style={{color: colors.textMuted}}>{t('SMART 详情')}</Typography>
                         </View>
                         <Pressable onPress={onClose} style={{padding: 6}}>
-                            <X size={18} color="#64748b" />
+                            <X size={18} color={colors.textMuted} />
                         </Pressable>
                     </View>
 
@@ -1578,26 +1600,26 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
                         contentContainerStyle={{padding: 16, gap: 18}}
                         showsVerticalScrollIndicator={false}
                     >
-                        <DrawerSection title="基本信息">
+                        <DrawerSection title={t('基本信息')}>
                             <KeyValueGrid items={basics} cols={2} />
                         </DrawerSection>
 
-                        <DrawerSection title="诊断信息">
+                        <DrawerSection title={t('诊断信息')}>
                             {sd ? <KeyValueGrid items={diag} cols={2} /> : (
-                                <Typography className="text-gray-400" style={{fontSize: 13, lineHeight: 18}}>
-                                    未采集到 SMART 原始数据（需在 agent 主机安装 smartmontools）
+                                <Typography style={{fontSize: 13, lineHeight: 18, color: colors.textMuted}}>
+                                    {t('未采集到 SMART 原始数据（需在 agent 主机安装 smartmontools）')}
                                 </Typography>
                             )}
                         </DrawerSection>
 
                         {attrs.length > 0 && (
-                            <DrawerSection title={`SMART 属性（${attrs.length}）`}>
+                            <DrawerSection title={t('SMART 属性（{count}）', {count: attrs.length})}>
                                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{width: '100%'}}>
                                     <View style={{minWidth: 570}}>
-                                        <View className="flex flex-row items-center" style={{height: 32, backgroundColor: '#f8fafc', borderRadius: 6, paddingHorizontal: 8}}>
+                                        <View className="flex flex-row items-center" style={{height: 32, backgroundColor: colors.cardAlt, borderRadius: 6, paddingHorizontal: 8}}>
                                             {[['ID', 40], ['属性', 190], ['当前', 60], ['最差', 60], ['阈值', 60], ['原始值', 160]].map(([l, w]) => (
                                                 <View key={String(l)} style={{width: Number(w)}}>
-                                                    <Typography className="text-[11px] text-gray-400">{l}</Typography>
+                                                    <Typography className="text-[11px]" style={{color: colors.textMuted}}>{t(String(l))}</Typography>
                                                 </View>
                                             ))}
                                         </View>
@@ -1605,14 +1627,14 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
                                             <View
                                                 key={`${a.id}-${a.name}`}
                                                 className="flex flex-row items-center"
-                                                style={{height: 32, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9'}}
+                                                style={{height: 32, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                                             >
-                                                <View style={{width: 40}}><Typography className="text-gray-500" style={{fontSize: 12}}>{a.id}</Typography></View>
-                                                <View style={{width: 190, paddingRight: 8}}><Typography className="text-gray-700" style={{fontSize: 12}} numberOfLines={1}>{a.name}</Typography></View>
-                                                <View style={{width: 60}}><Typography className="text-gray-600" style={{fontSize: 12}}>{a.value}</Typography></View>
-                                                <View style={{width: 60}}><Typography className="text-gray-600" style={{fontSize: 12}}>{a.worst}</Typography></View>
-                                                <View style={{width: 60}}><Typography className="text-gray-600" style={{fontSize: 12}}>{a.thresh}</Typography></View>
-                                                <View style={{width: 160, paddingRight: 8}}><Typography className="text-gray-600" style={{fontSize: 12}} numberOfLines={1}>{a.raw?.string ?? a.raw?.value ?? '-'}</Typography></View>
+                                                <View style={{width: 40}}><Typography style={{fontSize: 12, color: colors.textMuted}}>{a.id}</Typography></View>
+                                                <View style={{width: 190, paddingRight: 8}}><Typography style={{fontSize: 12, color: colors.textSecondary}} numberOfLines={1}>{a.name}</Typography></View>
+                                                <View style={{width: 60}}><Typography style={{fontSize: 12, color: colors.textSecondary}}>{a.value}</Typography></View>
+                                                <View style={{width: 60}}><Typography style={{fontSize: 12, color: colors.textSecondary}}>{a.worst}</Typography></View>
+                                                <View style={{width: 60}}><Typography style={{fontSize: 12, color: colors.textSecondary}}>{a.thresh}</Typography></View>
+                                                <View style={{width: 160, paddingRight: 8}}><Typography style={{fontSize: 12, color: colors.textSecondary}} numberOfLines={1}>{a.raw?.string ?? a.raw?.value ?? '-'}</Typography></View>
                                             </View>
                                         ))}
                                     </View>
@@ -1621,21 +1643,21 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
                         )}
 
                         {selfTest && (selfTest.table?.length ?? 0) > 0 && (
-                            <DrawerSection title="自检记录">
-                                {selfTest.table.map((t, i) => (
-                                    <View key={i} className="flex flex-row items-center justify-between" style={{height: 32, borderBottomWidth: 1, borderBottomColor: '#f1f5f9'}}>
-                                        <Typography className="text-gray-700" style={{fontSize: 12}}>{t.type?.string ?? '-'}</Typography>
-                                        <Typography className="text-gray-500" style={{fontSize: 12}}>{t.status?.string ?? '-'}</Typography>
-                                        <Typography className="text-gray-500" style={{fontSize: 12}}>{t.lifetime_hours != null ? `${t.lifetime_hours} 小时` : '-'}</Typography>
+                            <DrawerSection title={t('自检记录')}>
+                                {selfTest.table.map((test, i) => (
+                                    <View key={i} className="flex flex-row items-center justify-between" style={{height: 32, borderBottomWidth: 1, borderBottomColor: colors.divider}}>
+                                        <Typography style={{fontSize: 12, color: colors.textSecondary}}>{test.type?.string ?? '-'}</Typography>
+                                        <Typography style={{fontSize: 12, color: colors.textMuted}}>{test.status?.string ?? '-'}</Typography>
+                                        <Typography style={{fontSize: 12, color: colors.textMuted}}>{test.lifetime_hours != null ? t('{hours} 小时', {hours: test.lifetime_hours}) : '-'}</Typography>
                                     </View>
                                 ))}
                             </DrawerSection>
                         )}
 
-                        <DrawerSection title="SMART 原始输出">
-                            <ScrollView nestedScrollEnabled style={{maxHeight: 260, backgroundColor: '#f8fafc', borderRadius: 8, padding: 10}}>
-                                <Text style={{fontFamily: 'monospace', fontSize: 11, color: '#475569'}}>
-                                    {sd ? JSON.stringify(sd, null, 2) : '未采集到 SMART 原始数据'}
+                        <DrawerSection title={t('SMART 原始输出')}>
+                            <ScrollView nestedScrollEnabled style={{maxHeight: 260, backgroundColor: colors.codeBackground, borderRadius: 8, padding: 10}}>
+                                <Text style={{fontFamily: 'monospace', fontSize: 11, color: colors.codeText}}>
+                                    {sd ? JSON.stringify(sd, null, 2) : t('未采集到 SMART 原始数据')}
                                 </Text>
                             </ScrollView>
                         </DrawerSection>
@@ -1647,15 +1669,17 @@ function SmartDrawer({diskInfo, onClose}: {diskInfo: DiskLayoutItem; onClose: ()
 }
 
 function DrawerSection({title, children}: {title: string; children: React.ReactNode}) {
+    const {colors} = usePanel();
     return (
         <View style={{gap: 8}}>
-            <Typography className="font-semibold text-gray-700" style={{fontSize: 14, lineHeight: 20}}>{title}</Typography>
+            <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.textSecondary}}>{title}</Typography>
             {children}
         </View>
     );
 }
 
 function KeyValueGrid({items, cols}: {items: {k: string; v: string}[]; cols: number}) {
+    const {t, colors} = usePanel();
     return (
         <View style={{flexDirection: 'row', flexWrap: 'wrap'}}>
             {items.map(it => {
@@ -1663,10 +1687,10 @@ function KeyValueGrid({items, cols}: {items: {k: string; v: string}[]; cols: num
                 return (
                     <View key={it.k} style={{width: `${100 / cols}%`, paddingVertical: 6, paddingRight: 8}}>
                         <View className="flex flex-row items-center" style={{gap: 4}}>
-                            <Icon size={13} color="#94a3b8" />
-                            <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}} numberOfLines={1}>{it.k}</Typography>
+                            <Icon size={13} color={colors.textFaint} />
+                            <Typography style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}} numberOfLines={1}>{t(it.k)}</Typography>
                         </View>
-                        <Typography className="font-medium text-gray-800" style={{fontSize: 14, lineHeight: 20}} numberOfLines={2}>{it.v}</Typography>
+                        <Typography className="font-medium" style={{fontSize: 14, lineHeight: 20, color: colors.text}} numberOfLines={2}>{it.v}</Typography>
                     </View>
                 );
             })}
@@ -1692,12 +1716,12 @@ const DOCKER_COLUMNS: {label: string; flex: number; w: number}[] = [
 const DOCKER_TABLE_W = DOCKER_COLUMNS.reduce((a, c) => a + c.w, 0);
 
 /** 容器状态配色：运行绿、暂停橙、重启蓝、其余灰 */
-function dockerStateColor(state: string): string {
+function dockerStateColor(state: string, colors: AppPalette): string {
     const s = (state || '').toLowerCase();
-    if (s === 'running') return '#16a34a';
-    if (s === 'paused') return '#d97706';
-    if (s === 'restarting') return '#2563eb';
-    return '#94a3b8';
+    if (s === 'running' || s === '运行中') return colors.success;
+    if (s === 'paused' || s === '已暂停') return colors.warning;
+    if (s === 'restarting' || s === '重启中') return colors.primary;
+    return colors.textMuted;
 }
 
 /** 容器操作二次确认文案 */
@@ -1705,17 +1729,17 @@ const CONTAINER_ACTION_CONFIRM = {
     start: {
         title: '启动容器',
         confirmText: '启动',
-        message: (name: string) => `确定要启动容器「${name}」吗？`,
+        message: '确定要启动容器「{name}」吗？',
     },
     stop: {
         title: '停止容器',
         confirmText: '停止',
-        message: (name: string) => `确定要停止容器「${name}」吗？停止后该服务将不可用。`,
+        message: '确定要停止容器「{name}」吗？停止后该服务将不可用。',
     },
     restart: {
         title: '重启容器',
         confirmText: '重启',
-        message: (name: string) => `确定要重启容器「${name}」吗？重启期间服务会短暂中断。`,
+        message: '确定要重启容器「{name}」吗？重启期间服务会短暂中断。',
     },
 } as const;
 
@@ -1725,8 +1749,10 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
 }) {
     // hook 必须在条件返回之前调用
     const {width, height} = useWindowDimensions();
+    const {t, colors} = usePanel();
     const compactScreen = width < 900;
     const colDim = (c: {flex: number; w: number}) => (compactScreen ? {width: c.w} : {flex: c.flex});
+    const dockerColumns = DOCKER_COLUMNS.map(c => ({...c, label: t(c.label)}));
 
     /** 三点操作菜单、二次确认、inspect 详情 */
     const [menu, setMenu] = useState<{container: IDockerContainerInfo; rect: ActionMenuRect} | null>(null);
@@ -1738,7 +1764,7 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
 
     /** 执行容器启停/重启 */
     const runContainerAction = async (kind: 'start' | 'stop' | 'restart', c: IDockerContainerInfo) => {
-        const labels = {start: '运行', stop: '停止', restart: '重启'} as const;
+        const labels = {start: t('运行'), stop: t('停止'), restart: t('重启')} as const;
         try {
             const res = kind === 'start'
                 ? await RestHub.startAgentContainer(agentId, c.id)
@@ -1746,12 +1772,12 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
                     ? await RestHub.stopAgentContainer(agentId, c.id)
                     : await RestHub.restartAgentContainer(agentId, c.id);
             if (res.isOk()) {
-                MessageHub.emitNotifier('info', `${labels[kind]}指令已下发：${c.name}`);
+                MessageHub.emitNotifier('info', t('{action}指令已下发：{container}', {action: labels[kind], container: c.name}));
             } else {
-                MessageHub.emitNotifier('error', res.msg || `${labels[kind]}容器失败`);
+                MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('{action}容器失败', {action: labels[kind]}));
             }
         } catch (e: any) {
-            MessageHub.emitNotifier('error', e?.message || `${labels[kind]}容器失败`);
+            MessageHub.emitNotifier('error', e?.message ? t(e.message) : t('{action}容器失败', {action: labels[kind]}));
         }
     };
 
@@ -1766,56 +1792,59 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
             if (res.isOk() && res.data) {
                 setInspectText(JSON.stringify(res.data, null, 2));
             } else {
-                setInspectError(res.msg || '读取容器详情失败');
+                setInspectError(res.msg ? t(res.msg) : t('读取容器详情失败'));
             }
         } catch (e: any) {
-            setInspectError(e?.message || '读取容器详情失败');
+            setInspectError(e?.message ? t(e.message) : t('读取容器详情失败'));
         } finally {
             setInspectLoading(false);
         }
     };
 
     if (!docker) {
-        return <View className="py-8 items-center"><Typography className="text-sm text-gray-400">Docker 监控未启用</Typography></View>;
+        return <View className="py-8 items-center"><Typography className="text-sm" style={{color: colors.textMuted}}>{t('Docker 监控未启用')}</Typography></View>;
     }
     return (
         <View className="gap-3">
             <View style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, justifyContent: 'space-between'}}>
-                <InfoCard icon={<Container size={18} color="#8b5cf6" />} color="#8b5cf6" title="Docker 服务"
-                    subtitle={!docker.installed ? '未安装' : docker.connected ? docker.stats.version : '未连接'}
+                <InfoCard icon={<Container size={18} color="#8b5cf6" />} color="#8b5cf6" title={t('Docker 服务')}
+                    subtitle={!docker.installed ? t('未安装') : docker.connected ? docker.stats.version : t('未连接')}
                     items={[
-                        {k: '连接方式', v: docker.connectionType},
-                        {k: '状态', v: !docker.installed ? '未安装' : docker.connected ? '已连接' : '未连接'},
-                        {k: '端点', v: docker.endpoint},
+                        {k: t('连接方式'), v: t(docker.connectionType)},
+                        {k: t('状态'), v: !docker.installed ? t('未安装') : docker.connected ? t('已连接') : t('未连接')},
+                        {k: t('端点'), v: docker.endpoint},
                     ]} twoColumn={twoColumn} />
-                <InfoCard icon={<Layers size={18} color="#22c55e" />} color="#22c55e" title="概览" subtitle={`${docker.stats.containersRunning}/${docker.stats.containers} 运行中`} items={[
-                    {k: '容器总数', v: String(docker.stats.containers)},
-                    {k: '运行中', v: String(docker.stats.containersRunning)},
-                    {k: '已暂停', v: String(docker.stats.containersPaused)},
-                    {k: '已停止', v: String(docker.stats.containersStopped)},
-                    {k: '镜像数', v: String(docker.stats.images)},
+                <InfoCard icon={<Layers size={18} color="#22c55e" />} color="#22c55e" title={t('概览')} subtitle={t('{running}/{total} 运行中', {
+                    running: docker.stats.containersRunning,
+                    total: docker.stats.containers,
+                })} items={[
+                    {k: t('容器总数'), v: String(docker.stats.containers)},
+                    {k: t('运行中'), v: String(docker.stats.containersRunning)},
+                    {k: t('已暂停'), v: String(docker.stats.containersPaused)},
+                    {k: t('已停止'), v: String(docker.stats.containersStopped)},
+                    {k: t('镜像数'), v: String(docker.stats.images)},
                 ]} twoColumn={twoColumn} />
             </View>
 
             {containers && containers.length > 0 && (
-                <Card className="gap-2 p-4" style={{borderRadius: 12}}>
+                <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card}}>
                     <View className="flex flex-row items-center gap-2">
                         <Container size={15} color="#8b5cf6" />
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>容器列表（{containers.length}）</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{t('容器列表（{count}）', {count: containers.length})}</Typography>
                         {compactScreen && (
-                            <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>左右滑动查看</Typography>
+                            <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{t('左右滑动查看')}</Typography>
                         )}
                     </View>
                     <Separator variant="thin" />
                     <TableContainer scroll={compactScreen} minWidth={DOCKER_TABLE_W}>
                         <View style={{width: '100%'}}>
-                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: '#f8fafc', borderRadius: 6, paddingHorizontal: 8}}>
-                                {DOCKER_COLUMNS.map((c, i) => (
+                            <View className="flex flex-row items-center" style={{height: 30, backgroundColor: colors.cardAlt, borderRadius: 6, paddingHorizontal: 8}}>
+                                {dockerColumns.map((c, i) => (
                                     <View
                                         key={c.label}
                                         style={{...colDim(c), minWidth: 0, alignItems: i === DOCKER_COLUMNS.length - 1 ? 'flex-end' : 'flex-start'}}
                                     >
-                                        <Typography className="text-gray-400" style={{fontSize: 12, lineHeight: 16}} numberOfLines={1}>{c.label}</Typography>
+                                        <Typography style={{fontSize: 12, lineHeight: 16, color: colors.textMuted}} numberOfLines={1}>{c.label}</Typography>
                                     </View>
                                 ))}
                             </View>
@@ -1825,19 +1854,19 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
                                     <View
                                         key={`${c.id}-${i}`}
                                         className="flex flex-row items-center"
-                                        style={{height: 36, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: '#f1f5f9'}}
+                                        style={{height: 36, paddingHorizontal: 8, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                                     >
-                                        <CellText text={c.name} dim={colDim(DOCKER_COLUMNS[0])} className="font-medium text-gray-700" />
+                                        <CellText text={c.name} dim={colDim(DOCKER_COLUMNS[0])} className="font-medium" />
                                         <View style={{...colDim(DOCKER_COLUMNS[1]), minWidth: 0, paddingRight: 6}}>
                                             <Typography
                                                 className="font-medium"
-                                                style={{fontSize: 12, lineHeight: 16, color: dockerStateColor(c.state)}}
+                                                style={{fontSize: 12, lineHeight: 16, color: dockerStateColor(c.state, colors)}}
                                                 numberOfLines={1}
                                             >
-                                                {c.state || '-'}
+                                                {c.state ? t(c.state) : '-'}
                                             </Typography>
                                         </View>
-                                        <CellText text={c.image} dim={colDim(DOCKER_COLUMNS[2])} className="text-gray-500" />
+                                        <CellText text={c.image} dim={colDim(DOCKER_COLUMNS[2])} />
                                         <CellText text={u ? `${u.cpuPercent.toFixed(1)}%` : '-'} dim={colDim(DOCKER_COLUMNS[3])} />
                                         <CellText text={u ? formatBytes(u.memUsage) : '-'} dim={colDim(DOCKER_COLUMNS[4])} />
                                         <CellText text={u ? `${u.memPercent.toFixed(1)}%` : '-'} dim={colDim(DOCKER_COLUMNS[5])} />
@@ -1861,22 +1890,22 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
                 rect={menu?.rect ?? null}
                 items={menu ? [
                     {
-                        label: '运行', icon: <Play size={14} color="#16a34a" />, color: '#334155',
+                        label: t('运行'), icon: <Play size={14} color={colors.success} />, color: colors.textSecondary,
                         disabled: menu.container.state === 'running',
                         onPress: () => setConfirmAction({kind: 'start', container: menu.container}),
                     },
                     {
-                        label: '停止', icon: <Square size={14} color="#dc2626" />, color: '#334155',
+                        label: t('停止'), icon: <Square size={14} color={colors.danger} />, color: colors.textSecondary,
                         disabled: menu.container.state !== 'running',
                         onPress: () => setConfirmAction({kind: 'stop', container: menu.container}),
                     },
                     {
-                        label: '重启', icon: <RefreshCw size={14} color="#2563eb" />, color: '#334155',
+                        label: t('重启'), icon: <RefreshCw size={14} color={colors.primary} />, color: colors.textSecondary,
                         disabled: menu.container.state !== 'running',
                         onPress: () => setConfirmAction({kind: 'restart', container: menu.container}),
                     },
                     {
-                        label: '查看详情', icon: <FileText size={14} color="#475569" />, color: '#334155',
+                        label: t('查看详情'), icon: <FileText size={14} color={colors.textSecondary} />, color: colors.textSecondary,
                         dividerBefore: true,
                         onPress: () => void openInspect(menu.container),
                     },
@@ -1889,9 +1918,9 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
             {/* 容器操作二次确认（统一样式） */}
             <ConfirmDialog
                 state={confirmAction ? {
-                    title: CONTAINER_ACTION_CONFIRM[confirmAction.kind].title,
-                    message: CONTAINER_ACTION_CONFIRM[confirmAction.kind].message(confirmAction.container.name),
-                    confirmText: CONTAINER_ACTION_CONFIRM[confirmAction.kind].confirmText,
+                    title: t(CONTAINER_ACTION_CONFIRM[confirmAction.kind].title),
+                    message: t(CONTAINER_ACTION_CONFIRM[confirmAction.kind].message, {name: confirmAction.container.name}),
+                    confirmText: t(CONTAINER_ACTION_CONFIRM[confirmAction.kind].confirmText),
                     danger: confirmAction.kind !== 'start',
                     onConfirm: () => runContainerAction(confirmAction.kind, confirmAction.container),
                 } : null}
@@ -1900,30 +1929,30 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
 
             {/* 容器 inspect 详情：代码风格 JSON */}
             <Modal visible={!!inspectTarget} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setInspectTarget(null)}>
-                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.45)', padding: 16}}>
-                    <View style={{width: '100%', maxWidth: 820, height: '88%', backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden'}}>
+                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 16}}>
+                    <View style={{width: '100%', maxWidth: 820, height: '88%', backgroundColor: colors.card, borderRadius: 12, overflow: 'hidden'}}>
                         <View
                             className="flex flex-row items-center justify-between"
-                            style={{height: 52, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: '#eef0f3'}}
+                            style={{height: 52, paddingHorizontal: 16, borderBottomWidth: 1, borderBottomColor: colors.divider}}
                         >
                             <View style={{flex: 1}}>
-                                <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}} numberOfLines={1}>
+                                <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}} numberOfLines={1}>
                                     {inspectTarget?.name}
                                 </Typography>
-                                <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>容器 inspect 详情</Typography>
+                                <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{t('容器 inspect 详情')}</Typography>
                             </View>
                             <Pressable onPress={() => setInspectTarget(null)} style={{padding: 6}}>
-                                <X size={18} color="#64748b" />
+                                <X size={18} color={colors.textMuted} />
                             </Pressable>
                         </View>
                         <ScrollView style={{flex: 1}} contentContainerStyle={{padding: 12}}>
                             {inspectLoading ? (
-                                <Typography className="text-gray-400" style={{fontSize: 12, paddingVertical: 16}}>加载中…</Typography>
+                                <Typography style={{fontSize: 12, paddingVertical: 16, color: colors.textMuted}}>{t('加载中…')}</Typography>
                             ) : inspectError ? (
-                                <Typography className="text-red-500" style={{fontSize: 12, lineHeight: 18}}>{inspectError}</Typography>
+                                <Typography style={{fontSize: 12, lineHeight: 18, color: colors.danger}}>{inspectError}</Typography>
                             ) : (
-                                <View style={{backgroundColor: '#0f172a', borderRadius: 8, padding: 12}}>
-                                    <Text style={{fontFamily: 'monospace', fontSize: 11, lineHeight: 16, color: '#e2e8f0'}}>
+                                <View style={{backgroundColor: colors.codeBackground, borderRadius: 8, padding: 12}}>
+                                    <Text style={{fontFamily: 'monospace', fontSize: 11, lineHeight: 16, color: colors.codeText}}>
                                         {inspectText}
                                     </Text>
                                 </View>
@@ -1939,20 +1968,21 @@ function DockerTab({agentId, docker, containers, twoColumn}: {
 function ChartCard({title, unit, twoColumn, extra, icon, children}: {
     title: string; unit?: string; twoColumn: boolean; extra?: React.ReactNode; icon?: React.ReactNode; children: React.ReactNode;
 }) {
+    const {colors} = usePanel();
     const [hovered, setHovered] = useState(false);
     return (
         <View
             style={{width: twoColumn ? '49.5%' : '100%', zIndex: hovered ? 20 : 1, overflow: 'visible'}}
             {...({onMouseEnter: () => setHovered(true), onMouseLeave: () => setHovered(false)} as any)}
         >
-            <Card className="gap-1.5 p-4" style={{borderRadius: 12, overflow: 'visible'}}>
+            <Card className="gap-1.5 p-4" style={{borderRadius: 12, backgroundColor: colors.card, overflow: 'visible'}}>
                 <View className="flex-row items-center justify-between">
                     <View className="flex-row items-center" style={{gap: 8, flex: 1}}>
                         {icon}
-                        <Typography className="font-semibold text-gray-800" style={{fontSize: 14, lineHeight: 20}}>{title}</Typography>
+                        <Typography className="font-semibold" style={{fontSize: 14, lineHeight: 20, color: colors.text}}>{title}</Typography>
                         {extra}
                     </View>
-                    {unit ? <Typography className="text-gray-400" style={{fontSize: 10, lineHeight: 14}}>{unit}</Typography> : null}
+                    {unit ? <Typography style={{fontSize: 10, lineHeight: 14, color: colors.textMuted}}>{unit}</Typography> : null}
                 </View>
                 {children}
             </Card>
@@ -1961,8 +1991,9 @@ function ChartCard({title, unit, twoColumn, extra, icon, children}: {
 }
 
 function ProgressBar({percent, color}: {percent: number; color: string}) {
+    const {colors} = usePanel();
     return (
-        <View className="w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
+        <View className="w-full h-1.5 rounded-full overflow-hidden" style={{backgroundColor: colors.cardAlt}}>
             <View style={{width: `${Math.min(percent, 100)}%`, height: '100%', backgroundColor: color, borderRadius: 4}} />
         </View>
     );

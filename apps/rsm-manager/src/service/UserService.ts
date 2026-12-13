@@ -6,7 +6,7 @@ import {InjectRepository} from "@nestjs/typeorm";
 
 @Injectable()
 export class UserService extends BaseService<User> {
-    constructor(@InjectRepository(User) private rep: Repository<User>) {
+    constructor(@InjectRepository(User) rep: Repository<User>) {
         super(rep);
     }
 }

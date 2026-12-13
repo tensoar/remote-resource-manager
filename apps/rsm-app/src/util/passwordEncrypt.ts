@@ -1,3 +1,5 @@
+import {translateRuntime as T} from "@/i18n";
+
 /**
  * 登录密码传输加密（纯 TS，Web / React Native 通用）。
  *
@@ -122,7 +124,7 @@ function modPow(base: bigint, exponent: bigint, modulus: bigint): bigint {
 /** 使用登录挑战中的 RSA 公钥加密密码，返回 base64 密文 */
 export function encryptLoginSecret(challenge: LoginChallenge, secret: string): string {
     if (!challenge?.n || !challenge?.e || !challenge?.nonce) {
-        throw new Error("登录密钥无效");
+        throw new Error(T("登录密钥无效"));
     }
     const modulusBytes = decodeBase64Url(challenge.n);
     const modulus = bytesToBigInt(modulusBytes);
@@ -132,7 +134,7 @@ export function encryptLoginSecret(challenge: LoginChallenge, secret: string): s
     const message = utf8Bytes(`${challenge.nonce}\n${secret}`);
     const paddingLength = keyLength - message.length - 3;
     if (paddingLength < 8) {
-        throw new Error("登录密钥无效");
+        throw new Error(T("登录密钥无效"));
     }
 
     // EM = 0x00 || 0x02 || PS || 0x00 || M

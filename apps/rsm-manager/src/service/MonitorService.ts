@@ -3,7 +3,7 @@ import {InjectRepository} from "@nestjs/typeorm";
 import {Between, Repository} from "typeorm";
 import {
     ICpuUsageInfo, IDockerServiceInfo, IDiskUsageInfo, IHistoryQuery, IHistoryResult,
-    IMemUsageInfo, IMonitorSnapshot, INetworkUsageInfo, MetricType, SamplePoint,
+    IMemUsageInfo, IMonitorSnapshot, INetworkUsageInfo,
     IAgentReport, ILatestSnapshot, IStaticInfo, SampleGranularity, SeriesName,
 } from "@rsm/shared-all";
 import {Agent} from "../entity/Agent.js";

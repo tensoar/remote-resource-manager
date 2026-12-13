@@ -4,6 +4,8 @@ import {FlatList, Image, Modal, Platform, Pressable, ScrollView, TextInput, useW
 import {Card, Separator, Typography} from "heroui-native";
 import AppButton from "@/components/AppButton";
 import {useAgent} from "@/hooks/useAgent";
+import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 import {OverviewCard} from "@/components/MonitorPanel";
 import FilePreview from "@/components/FilePreview";
 import PagedTextPreview from "@/components/PagedTextPreview";
@@ -68,6 +70,7 @@ function MenuRow({icon, label, danger, onPress}: {
     icon: React.ReactNode; label: string; danger?: boolean; onPress: () => void;
 }) {
     const [pressed, setPressed] = useState(false);
+    const {colors} = useAppTheme();
     return (
         <Pressable
             onPress={onPress}
@@ -76,11 +79,11 @@ function MenuRow({icon, label, danger, onPress}: {
             style={{
                 flexDirection: 'row', alignItems: 'center', gap: 9,
                 paddingHorizontal: 12, paddingVertical: 10,
-                backgroundColor: pressed ? '#f5f7fa' : 'transparent',
+                backgroundColor: pressed ? colors.active : 'transparent',
             }}
         >
             {icon}
-            <Typography style={{fontSize: 13}} className={danger ? 'text-red-500' : 'text-gray-700'}>
+            <Typography style={{fontSize: 13, color: danger ? colors.danger : colors.text}}>
                 {label}
             </Typography>
         </Pressable>
@@ -102,6 +105,8 @@ function FileRow({item, onOpen, onMore}: {
     onMore: (e: IFileEntry, rect?: ActionMenuRect) => void;
 }) {
     const [hover, setHover] = useState(false);
+    const {t} = useSettings();
+    const {colors} = useAppTheme();
     const moreRef = useRef<View>(null);
     return (
         <View
@@ -109,22 +114,22 @@ function FileRow({item, onOpen, onMore}: {
             style={{
                 flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
                 paddingVertical: 9, paddingHorizontal: 8, borderRadius: 10, marginBottom: 2,
-                backgroundColor: hover ? '#f6f8fb' : 'transparent',
+                backgroundColor: hover ? colors.active : 'transparent',
             }}
         >
             <Pressable onPress={() => onOpen(item)} className="flex flex-row items-center gap-2.5 flex-1 min-w-0">
                 <View
                     style={{
                         width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center',
-                        backgroundColor: item.isDirectory ? '#fef3c7' : '#eef2f7',
+                        backgroundColor: item.isDirectory ? colors.warningSoft : colors.elevated,
                     }}
                 >
-                    {item.isDirectory ? <Folder size={18} color="#d97706" /> : <File size={18} color="#64748b" />}
+                    {item.isDirectory ? <Folder size={18} color={colors.warning} /> : <File size={18} color={colors.textMuted} />}
                 </View>
                 <View className="flex-1 min-w-0">
-                    <Typography className="text-sm font-medium text-gray-800 truncate">{item.name}</Typography>
-                    <Typography className="text-gray-400" style={{fontSize: 11, lineHeight: 15}}>
-                        {item.isDirectory ? '目录' : formatBytes(item.size, 1)} · {formatDateTime(item.modified)}
+                    <Typography className="text-sm font-medium truncate" style={{color: colors.text}}>{item.name}</Typography>
+                    <Typography style={{fontSize: 11, lineHeight: 15, color: colors.textMuted}}>
+                        {item.isDirectory ? t('目录') : formatBytes(item.size, 1)} · {formatDateTime(item.modified)}
                     </Typography>
                 </View>
             </Pressable>
@@ -143,9 +148,9 @@ function FileRow({item, onOpen, onMore}: {
                     hitSlop={8}
                     style={{width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderRadius: 8}}
                 >
-                    <MoreHorizontal size={17} color="#64748b" />
+                    <MoreHorizontal size={17} color={colors.textMuted} />
                 </Pressable>
-                {item.isDirectory && <ChevronRight size={14} color="#cbd5e1" />}
+                {item.isDirectory && <ChevronRight size={14} color={colors.textFaint} />}
             </View>
         </View>
     );
@@ -153,6 +158,10 @@ function FileRow({item, onOpen, onMore}: {
 
 export default function ExploreTab(): JSX.Element {
     const {selectedAgent} = useAgent();
+    const {t} = useSettings();
+    const {colors} = useAppTheme();
+    const tRef = useRef(t);
+    tRef.current = t;
     const [currentPath, setCurrentPath] = useState<string>('/');
     const [entries, setEntries] = useState<IFileEntry[]>([]);
     const [parent, setParent] = useState<string | null>(null);
@@ -185,7 +194,7 @@ export default function ExploreTab(): JSX.Element {
                 setParent(res.parent ?? null);
                 setCurrentPath(res.path || '/');
             } else {
-                MessageHub.emitNotifier('error', res.msg || '目录读取失败');
+                MessageHub.emitNotifier('error', res.msg ? tRef.current(res.msg) : tRef.current('目录读取失败'));
             }
         } finally {
             setLoading(false);
@@ -216,12 +225,12 @@ export default function ExploreTab(): JSX.Element {
 
     const downloadEntry = async (entry: IFileEntry) => {
         if (Platform.OS !== 'web') {
-            MessageHub.emitNotifier('info', '移动端暂不支持直接下载，请在 Web 端操作');
+            MessageHub.emitNotifier('info', t('移动端暂不支持直接下载，请在 Web 端操作'));
             return;
         }
         const blob = await WebdavClient.fetchBlob(selectedAgent!.id!, entry.path);
         if (!blob) {
-            MessageHub.emitNotifier('error', '下载失败');
+            MessageHub.emitNotifier('error', t('下载失败'));
             return;
         }
         const g: any = globalThis;
@@ -241,7 +250,7 @@ export default function ExploreTab(): JSX.Element {
         // 大文本：分页预览，避免整文件读入/渲染导致卡死或闪退
         if (isTextFile) {
             if (entry.size > LARGE_TEXT_MAX_BYTES) {
-                MessageHub.emitNotifier('info', `文件超过 ${Math.round(LARGE_TEXT_MAX_BYTES / 1024 / 1024)}MB，请下载后查看`);
+                MessageHub.emitNotifier('info', t('文件超过 {size}MB，请下载后查看', {size: Math.round(LARGE_TEXT_MAX_BYTES / 1024 / 1024)}));
                 return;
             }
             if (entry.size > LARGE_TEXT_PREVIEW_BYTES) {
@@ -259,12 +268,12 @@ export default function ExploreTab(): JSX.Element {
         // Web：统一交给 @file-viewer 预览（PDF/Office/图片/压缩包/文本等）
         if (Platform.OS === 'web') {
             if (entry.size > 100 * 1024 * 1024) {
-                MessageHub.emitNotifier('info', '文件超过 100MB，请下载后查看');
+                MessageHub.emitNotifier('info', t('文件超过 100MB，请下载后查看'));
                 return;
             }
             const blob = await WebdavClient.fetchBlob(selectedAgent!.id!, entry.path);
             if (!blob) {
-                MessageHub.emitNotifier('error', '预览失败');
+                MessageHub.emitNotifier('error', t('预览失败'));
                 return;
             }
             const url = (globalThis as any).URL.createObjectURL(blob);
@@ -283,7 +292,7 @@ export default function ExploreTab(): JSX.Element {
         if (isTextFile) {
             const res = await WebdavClient.readText(selectedAgent!.id!, entry.path);
             if (!res.ok) {
-                MessageHub.emitNotifier('error', res.msg || '读取文件失败');
+                MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('读取文件失败'));
                 return;
             }
             setPreview({name: entry.name, kind: 'text', content: res.content || ''});
@@ -306,7 +315,7 @@ export default function ExploreTab(): JSX.Element {
             );
             return dl.uri;
         } catch (e: any) {
-            MessageHub.emitNotifier('error', e?.message || '下载失败');
+            MessageHub.emitNotifier('error', e?.message || t('下载失败'));
             return null;
         }
     };
@@ -331,20 +340,20 @@ export default function ExploreTab(): JSX.Element {
                 return;
             } catch (e: any) {
                 // 设备上没有能打开该类型的应用
-                MessageHub.emitNotifier('info', '没有可打开该类型的应用，已转为分享');
+                MessageHub.emitNotifier('info', t('没有可打开该类型的应用，已转为分享'));
             }
         }
         if (await Sharing.isAvailableAsync()) {
             await Sharing.shareAsync(uri, {dialogTitle: entry.name, mimeType: mimeOf(entry.name)});
         } else {
-            MessageHub.emitNotifier('info', `文件已保存到: ${uri}`);
+            MessageHub.emitNotifier('info', t('文件已保存到: {uri}', {uri}));
         }
     };
 
     /** 移动端：分享文件（显式入口，与「打开」区分开） */
     const shareEntry = async (entry: IFileEntry) => {
         if (Platform.OS === 'web') {
-            MessageHub.emitNotifier('info', 'Web 端请使用下载');
+            MessageHub.emitNotifier('info', t('Web 端请使用下载'));
             return;
         }
         const uri = await cacheFile(entry);
@@ -353,10 +362,10 @@ export default function ExploreTab(): JSX.Element {
             if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync(uri, {dialogTitle: entry.name, mimeType: mimeOf(entry.name)});
             } else {
-                MessageHub.emitNotifier('info', `当前设备不支持分享，文件已保存到: ${uri}`);
+                MessageHub.emitNotifier('info', t('当前设备不支持分享，文件已保存到: {uri}', {uri}));
             }
         } catch (e: any) {
-            MessageHub.emitNotifier('error', e?.message || '分享失败');
+            MessageHub.emitNotifier('error', e?.message || t('分享失败'));
         }
     };
 
@@ -370,17 +379,17 @@ export default function ExploreTab(): JSX.Element {
 
     const handleDelete = (entry: IFileEntry) => {
         setConfirmState({
-            title: '删除确认',
-            message: `确定删除 ${entry.name} 吗？此操作不可恢复。`,
-            confirmText: '删除',
+            title: t('删除确认'),
+            message: t('确定删除 {name} 吗？此操作不可恢复。', {name: entry.name}),
+            confirmText: t('删除'),
             danger: true,
             onConfirm: async () => {
                 const res = await WebdavClient.removeEntry(selectedAgent!.id!, entry.path);
                 if (res.ok) {
-                    MessageHub.emitNotifier('info', '已删除');
+                    MessageHub.emitNotifier('info', t('已删除'));
                     load(currentPath);
                 } else {
-                    MessageHub.emitNotifier('error', res.msg || '删除失败');
+                    MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('删除失败'));
                 }
             },
         });
@@ -390,7 +399,7 @@ export default function ExploreTab(): JSX.Element {
         setInputText(mode === 'rename' && entry ? entry.name : '');
         setDialog({
             mode,
-            title: mode === 'mkdir' ? '新建目录' : '重命名',
+            title: mode === 'mkdir' ? t('新建目录') : t('重命名'),
             initial: mode === 'rename' && entry ? entry.name : '',
             entry,
         });
@@ -399,11 +408,11 @@ export default function ExploreTab(): JSX.Element {
     const submitDialog = async () => {
         const name = inputText.trim();
         if (!name) {
-            MessageHub.emitNotifier('error', '名称不能为空');
+            MessageHub.emitNotifier('error', t('名称不能为空'));
             return;
         }
         if (name.includes('/') || name.includes('\\')) {
-            MessageHub.emitNotifier('error', '名称不能包含路径分隔符');
+            MessageHub.emitNotifier('error', t('名称不能包含路径分隔符'));
             return;
         }
         if (!dialog) return;
@@ -414,11 +423,11 @@ export default function ExploreTab(): JSX.Element {
             ? await WebdavClient.makeDir(selectedAgent!.id!, target)
             : await WebdavClient.moveEntry(selectedAgent!.id!, dialog.entry!.path, target);
         if (res.ok) {
-            MessageHub.emitNotifier('info', dialog.mode === 'mkdir' ? '已创建' : '已重命名');
+            MessageHub.emitNotifier('info', dialog.mode === 'mkdir' ? t('已创建') : t('已重命名'));
             setDialog(null);
             load(currentPath);
         } else {
-            MessageHub.emitNotifier('error', res.msg || '操作失败');
+            MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('操作失败'));
         }
     };
 
@@ -435,10 +444,10 @@ export default function ExploreTab(): JSX.Element {
                 asset.name,
             );
             if (res.ok) {
-                MessageHub.emitNotifier('info', '上传成功');
+                MessageHub.emitNotifier('info', t('上传成功'));
                 load(currentPath);
             } else {
-                MessageHub.emitNotifier('error', res.msg || '上传失败');
+                MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('上传失败'));
             }
             return;
         }
@@ -450,10 +459,10 @@ export default function ExploreTab(): JSX.Element {
             if (!file) return;
             const res = await WebdavClient.putFile(selectedAgent!.id!, currentPath, file);
             if (res.ok) {
-                MessageHub.emitNotifier('info', '上传成功');
+                MessageHub.emitNotifier('info', t('上传成功'));
                 load(currentPath);
             } else {
-                MessageHub.emitNotifier('error', res.msg || '上传失败');
+                MessageHub.emitNotifier('error', res.msg ? t(res.msg) : t('上传失败'));
             }
         };
         input.click();
@@ -469,8 +478,8 @@ export default function ExploreTab(): JSX.Element {
 
     if (!selectedAgent) {
         return (
-            <View className="flex-1 bg-background items-center justify-center p-6">
-                <Typography className="text-sm text-gray-400">请先在「设置」中添加并选择客户端</Typography>
+            <View className="flex-1 items-center justify-center p-6" style={{backgroundColor: colors.background}}>
+                <Typography className="text-sm" style={{color: colors.textMuted}}>{t('请先在「设置」中添加并选择客户端')}</Typography>
             </View>
         );
     }
@@ -498,10 +507,10 @@ export default function ExploreTab(): JSX.Element {
     })();
 
     return (
-        <View className="flex-1 w-full mx-auto gap-4 pb-6">
+        <View className="flex-1 w-full mx-auto gap-4 pb-6" style={{backgroundColor: colors.background}}>
             <OverviewCard snapshot={latest?.snapshot} staticInfo={latest?.staticInfo} />
 
-            <Card className="flex-1 gap-2 p-3" style={{borderRadius: 12}}>
+            <Card className="flex-1 gap-2 p-3" style={{borderRadius: 12, backgroundColor: colors.card, borderColor: colors.border}}>
                 {/* 工具栏：面包屑单行横向滚动 + 固定操作按钮 */}
                 <View className="flex flex-row items-center gap-2">
                     <AppButton size="sm" variant="outline" onPress={() => parent && load(parent)} isDisabled={!parent}>
@@ -516,13 +525,13 @@ export default function ExploreTab(): JSX.Element {
                         contentContainerStyle={{alignItems: 'center'}}
                     >
                         <Pressable onPress={() => load('/')} style={{paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6}}>
-                            <Typography className="text-gray-600" style={{fontSize: 12}}>根目录</Typography>
+                            <Typography style={{fontSize: 12, color: colors.textSecondary}}>{t('根目录')}</Typography>
                         </Pressable>
                         {crumbs.map((c, i) => (
                             <React.Fragment key={c.path}>
-                                <ChevronRight size={12} color="#cbd5e1" />
-                                <Pressable onPress={() => load(c.path)} style={{paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: i === crumbs.length - 1 ? '#eff6ff' : 'transparent'}}>
-                                    <Typography className={i === crumbs.length - 1 ? 'text-blue-600 font-medium' : 'text-gray-600'} style={{fontSize: 12}} numberOfLines={1}>
+                                <ChevronRight size={12} color={colors.textFaint} />
+                                <Pressable onPress={() => load(c.path)} style={{paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6, backgroundColor: i === crumbs.length - 1 ? colors.primarySoftAlt : 'transparent'}}>
+                                    <Typography style={{fontSize: 12, color: i === crumbs.length - 1 ? colors.primary : colors.textSecondary, fontWeight: i === crumbs.length - 1 ? '500' : '400'}} numberOfLines={1}>
                                         {c.name}
                                     </Typography>
                                 </Pressable>
@@ -537,7 +546,7 @@ export default function ExploreTab(): JSX.Element {
                             <Upload size={14} />
                         </AppButton>
                         <AppButton size="sm" variant="outline" onPress={() => load(currentPath)}>
-                            <Typography className="text-xs">刷新</Typography>
+                            <Typography className="text-xs" style={{color: colors.textSecondary}}>{t('刷新')}</Typography>
                         </AppButton>
                     </View>
                 </View>
@@ -545,7 +554,7 @@ export default function ExploreTab(): JSX.Element {
 
                 {loading ? (
                     <View className="py-10 items-center">
-                        <Typography className="text-xs text-gray-400">加载中...</Typography>
+                        <Typography className="text-xs" style={{color: colors.textMuted}}>{t('加载中...')}</Typography>
                     </View>
                 ) : (
                     <FlatList
@@ -560,7 +569,7 @@ export default function ExploreTab(): JSX.Element {
                         )}
                         ListEmptyComponent={
                             <View className="py-10 items-center">
-                                <Typography className="text-xs text-gray-400">空目录</Typography>
+                                <Typography className="text-xs" style={{color: colors.textMuted}}>{t('空目录')}</Typography>
                             </View>
                         }
                     />
@@ -569,31 +578,31 @@ export default function ExploreTab(): JSX.Element {
 
             {/* 新建目录 / 重命名 */}
             <Modal visible={!!dialog} transparent animationType="fade" onRequestClose={() => setDialog(null)}>
-                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 24}}>
-                    <View style={{width: '100%', maxWidth: 400, backgroundColor: '#ffffff', borderRadius: 12, padding: 16, gap: 12}}>
+                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 24}}>
+                    <View style={{width: '100%', maxWidth: 400, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 12, padding: 16, gap: 12}}>
                         <View className="flex flex-row items-center justify-between">
-                            <Typography className="font-semibold text-gray-800" style={{fontSize: 14}}>{dialog?.title}</Typography>
+                            <Typography className="font-semibold" style={{fontSize: 14, color: colors.text}}>{dialog?.title}</Typography>
                             <Pressable onPress={() => setDialog(null)} style={{padding: 4}}>
-                                <X size={16} color="#64748b" />
+                                <X size={16} color={colors.textMuted} />
                             </Pressable>
                         </View>
                         <TextInput
                             value={inputText}
                             onChangeText={setInputText}
-                            placeholder="请输入名称"
-                            placeholderTextColor="#c0c4cc"
+                            placeholder={t('请输入名称')}
+                            placeholderTextColor={colors.textFaint}
                             autoFocus
                             style={{
-                                height: 38, borderWidth: 1, borderColor: '#e5e7eb', borderRadius: 8,
-                                paddingHorizontal: 10, fontSize: 13, color: '#374151',
+                                height: 38, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 8,
+                                paddingHorizontal: 10, fontSize: 13, color: colors.text, backgroundColor: colors.cardAlt,
                             }}
                         />
                         <View className="flex flex-row justify-end gap-2">
-                            <Pressable onPress={() => setDialog(null)} style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: '#f2f3f5'}}>
-                                <Typography className="text-gray-500" style={{fontSize: 12}}>取消</Typography>
+                            <Pressable onPress={() => setDialog(null)} style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: colors.active}}>
+                                <Typography style={{fontSize: 12, color: colors.textSecondary}}>{t('取消')}</Typography>
                             </Pressable>
-                            <Pressable onPress={submitDialog} style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: '#3b82f6'}}>
-                                <Typography className="font-medium text-white" style={{fontSize: 12}}>确定</Typography>
+                            <Pressable onPress={submitDialog} style={{paddingHorizontal: 14, paddingVertical: 7, borderRadius: 7, backgroundColor: colors.primary}}>
+                                <Typography className="font-medium" style={{fontSize: 12, color: colors.isDark ? '#0b1220' : '#ffffff'}}>{t('确定')}</Typography>
                             </Pressable>
                         </View>
                     </View>
@@ -603,14 +612,16 @@ export default function ExploreTab(): JSX.Element {
             {/* 文件操作菜单（「…」触发，按按钮位置弹出，自动避让屏幕边缘） */}
             <Modal visible={!!actionTarget} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setActionTarget(null)}>
                 <Pressable
-                    style={{flex: 1, backgroundColor: 'rgba(15,23,42,0.35)'}}
+                    style={{flex: 1, backgroundColor: colors.backdrop}}
                     onPress={() => setActionTarget(null)}
                 >
                     <Pressable
                         style={{
                             ...menuPos,
                             width: MENU_W,
-                            backgroundColor: '#ffffff',
+                            backgroundColor: colors.elevated,
+                            borderWidth: 1,
+                            borderColor: colors.borderStrong,
                             borderRadius: 12,
                             paddingVertical: 6,
                             shadowColor: '#0f172a', shadowOpacity: 0.16, shadowRadius: 16, shadowOffset: {width: 0, height: 6},
@@ -619,37 +630,37 @@ export default function ExploreTab(): JSX.Element {
                         onPress={(e) => e.stopPropagation?.()}
                     >
                         <View style={{paddingHorizontal: 12, paddingVertical: 6}}>
-                            <Typography className="text-gray-400" style={{fontSize: 10}} numberOfLines={1}>
+                            <Typography style={{fontSize: 10, color: colors.textMuted}} numberOfLines={1}>
                                 {actionTarget?.entry.name}
                             </Typography>
                         </View>
                         {!actionTarget?.entry.isDirectory && (
-                            <MenuRow icon={<Eye size={15} color="#475569" />} label="打开/预览" onPress={() => {
+                            <MenuRow icon={<Eye size={15} color={colors.textSecondary} />} label={t('打开/预览')} onPress={() => {
                                 const t = actionTarget!.entry;
                                 setActionTarget(null);
                                 void previewEntry(t);
                             }} />
                         )}
                         {!actionTarget?.entry.isDirectory && Platform.OS === 'web' && (
-                            <MenuRow icon={<Download size={15} color="#475569" />} label="下载" onPress={() => {
+                            <MenuRow icon={<Download size={15} color={colors.textSecondary} />} label={t('下载')} onPress={() => {
                                 const t = actionTarget!.entry;
                                 setActionTarget(null);
                                 void downloadEntry(t);
                             }} />
                         )}
                         {!actionTarget?.entry.isDirectory && Platform.OS !== 'web' && (
-                            <MenuRow icon={<Share2 size={15} color="#475569" />} label="分享" onPress={() => {
+                            <MenuRow icon={<Share2 size={15} color={colors.textSecondary} />} label={t('分享')} onPress={() => {
                                 const t = actionTarget!.entry;
                                 setActionTarget(null);
                                 void shareEntry(t);
                             }} />
                         )}
-                        <MenuRow icon={<Pencil size={15} color="#475569" />} label="重命名" onPress={() => {
+                        <MenuRow icon={<Pencil size={15} color={colors.textSecondary} />} label={t('重命名')} onPress={() => {
                             const t = actionTarget!.entry;
                             setActionTarget(null);
                             openDialog('rename', t);
                         }} />
-                        <MenuRow icon={<Trash2 size={15} color="#ef4444" />} label="删除" danger onPress={() => {
+                        <MenuRow icon={<Trash2 size={15} color={colors.danger} />} label={t('删除')} danger onPress={() => {
                             const t = actionTarget!.entry;
                             setActionTarget(null);
                             handleDelete(t);
@@ -663,14 +674,14 @@ export default function ExploreTab(): JSX.Element {
 
             {/* 文件预览（文本 / 图片，Web 与移动端通用） */}
             <Modal visible={!!preview} transparent animationType="fade" onRequestClose={closePreview}>
-                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(15,23,42,0.35)', padding: 20}}>
-                    <View style={{width: '100%', maxWidth: 820, maxHeight: '84%', backgroundColor: '#ffffff', borderRadius: 12, padding: 14, gap: 10}}>
+                <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 20}}>
+                    <View style={{width: '100%', maxWidth: 820, maxHeight: '84%', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 12, padding: 14, gap: 10}}>
                         <View className="flex flex-row items-center justify-between">
-                            <Typography className="font-semibold text-gray-800" style={{fontSize: 14, flex: 1}} numberOfLines={1}>
+                            <Typography className="font-semibold" style={{fontSize: 14, flex: 1, color: colors.text}} numberOfLines={1}>
                                 {preview?.name}
                             </Typography>
                             <Pressable onPress={closePreview} style={{padding: 4}}>
-                                <X size={16} color="#64748b" />
+                                <X size={16} color={colors.textMuted} />
                             </Pressable>
                         </View>
                         {preview?.kind === 'pagedText' ? (
@@ -689,7 +700,7 @@ export default function ExploreTab(): JSX.Element {
                             />
                         ) : (
                             <ScrollView style={{flexGrow: 0}}>
-                                <Typography className="text-gray-600" style={{fontSize: 12, lineHeight: 18, fontFamily: 'monospace'}}>
+                                <Typography style={{fontSize: 12, lineHeight: 18, fontFamily: 'monospace', color: colors.textSecondary}}>
                                     {preview?.content}
                                 </Typography>
                             </ScrollView>

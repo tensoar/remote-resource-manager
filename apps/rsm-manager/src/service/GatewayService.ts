@@ -1,9 +1,8 @@
-import {HttpCode, HttpStatus, Inject, Injectable} from "@nestjs/common";
+import {HttpStatus, Inject, Injectable} from "@nestjs/common";
 import {createProxyMiddleware, RequestHandler} from "http-proxy-middleware";
 import {NextFunction, Response} from "express";
 import { R } from "@rsm/shared-all";
 import { AuthedRequest } from "@rsm/shared-backend";
-import {UserService} from "./UserService.js";
 import {AgentService} from "./AgentService.js";
 
 @Injectable()
@@ -11,7 +10,6 @@ export class GatewayService {
     private readonly proxy: RequestHandler;
 
     constructor(
-        @Inject(UserService) private userService: UserService,
         @Inject(AgentService) private agentService: AgentService,
     ) {
         this.proxy = createProxyMiddleware({
@@ -22,7 +20,7 @@ export class GatewayService {
             timeout: 30_000,
             router: req => (req as AuthedRequest).agentHost,
             on: {
-                error: (err, req, res: any) => {
+                error: (err, _req, res: any) => {
                     if (res.headersSent) return;
                     res.status(HttpStatus.BAD_GATEWAY).json(R.fail("Failed to connect to agent node: " + err));
                 }

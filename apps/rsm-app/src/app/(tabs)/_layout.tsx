@@ -1,12 +1,11 @@
-import {Ionicons} from "@expo/vector-icons";
 import {Tabs, useSegments} from "expo-router";
 import {JSX} from "react";
 import {useWindowDimensions, View} from "react-native";
-import {useCSSVariable} from "uniwind";
 import WebTabs from "@/components/WebTabs";
 import AgentSelector from "@/components/AgentSelector";
 import {ToastHost} from "@/components/ToastHost";
 import {useSettings} from "@/hooks/useSettings";
+import {useAppTheme} from "@/theme/useAppTheme";
 import useWebStyle from "@/hooks/useWebStyle";
 import {Folder, Home, Settings} from "lucide-react-native";
 import {StatusBar} from "react-native";
@@ -15,8 +14,8 @@ export default function TabsLayout(): JSX.Element {
     const { width } = useWindowDimensions();
     const useWeb = useWebStyle();
     const compact = width < 900;
-    const {settings} = useSettings();
-    const themeBackground = useCSSVariable('--color-background');
+    const {settings, t} = useSettings();
+    const {colors} = useAppTheme();
     const segments = useSegments();
 
     // 服务器选择栏只在「概览」「文件」页展示；设置页与服务器无关，隐藏以减少干扰
@@ -24,7 +23,7 @@ export default function TabsLayout(): JSX.Element {
     const showAgentBar = !useWeb && compact && !inSettingPage;
 
     return (
-        <View className="flex-1 bg-background overflow-auto">
+        <View className="flex-1 overflow-auto" style={{backgroundColor: colors.background}}>
             {useWeb && <WebTabs />}
             {/* 原生小屏：沉浸式标题栏服务器切换卡片（仅概览/文件页） */}
             {showAgentBar && (
@@ -36,9 +35,9 @@ export default function TabsLayout(): JSX.Element {
                             // AgentSelector 的下拉列表是绝对定位在卡片下沿之外的，
                             // 一旦裁剪就完全不可见，表现为「点击没反应」。
                             // 圆角由卡片背景 + 内部 Pressable 的 borderRadius 共同保证。
-                            backgroundColor: 'rgba(255,255,255,1)',
+                            backgroundColor: colors.card,
                             borderWidth: 0,
-                            borderColor: 'rgba(226,232,240,0.9)',
+                            borderColor: colors.borderStrong,
                             shadowColor: '#0f172a', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: {width: 0, height: 3},
                             elevation: 3,
                             marginTop: (StatusBar.currentHeight || 10) - 10
@@ -54,17 +53,21 @@ export default function TabsLayout(): JSX.Element {
                         headerShown: false,
                         // Web 端未激活的 Tab 会以 zIndex -1 保留在场景下方，
                         // 场景背景必须不透明，否则切页时上一页内容会透出造成残留
-                        sceneStyle: {backgroundColor: (themeBackground as string) || '#f5f5f5'},
+                        sceneStyle: {backgroundColor: colors.background},
                         tabBarPosition: useWeb ? "top" : "bottom",
+                        tabBarActiveTintColor: colors.primary,
+                        tabBarInactiveTintColor: colors.textMuted,
                         tabBarStyle: {
-                            display: useWeb ? 'none' : 'flex'
+                            display: useWeb ? 'none' : 'flex',
+                            backgroundColor: colors.card,
+                            borderTopColor: colors.border,
                         }
                     }}
                 >
                     <Tabs.Screen
                         name="index"
                         options={{
-                            title: "概览",
+                            title: t('概览'),
                             tabBarIconStyle: {
                                 marginTop: -3
                             },
@@ -74,7 +77,7 @@ export default function TabsLayout(): JSX.Element {
                     <Tabs.Screen
                         name="explore"
                         options={{
-                            title: "文件",
+                            title: t('文件'),
                             tabBarIconStyle: {
                                 marginTop: -3
                             },
@@ -84,7 +87,7 @@ export default function TabsLayout(): JSX.Element {
                     <Tabs.Screen
                         name="setting"
                         options={{
-                            title: "设置",
+                            title: t('设置'),
                             tabBarIconStyle: {
                                 marginTop: -3
                             },

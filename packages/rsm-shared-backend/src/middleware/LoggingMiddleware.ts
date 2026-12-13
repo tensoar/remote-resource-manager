@@ -4,7 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 export class LoggingMiddleware {
     private static readonly logger = new Logger("LoggingMiddleware");
 
-    static create(app: INestApplication) {
+    static create(_app: INestApplication) {
         return async (req: Request, res: Response, next: NextFunction) => {
             const startTs = Date.now();
             const { method, url } = req;

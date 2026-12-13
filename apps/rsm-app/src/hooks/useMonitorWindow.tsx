@@ -25,7 +25,7 @@ const MonitorWindowContext = createContext<MonitorWindowContextValue>({
 
 /** 时间窗口选择状态：菜单栏（全局）与监控面板共用 */
 export function MonitorWindowProvider({children}: {children: React.ReactNode}) {
-    const {settings} = useSettings();
+    const {settings, t} = useSettings();
     const findDefault = () => WINDOW_OPTIONS.find(o => !o.custom && o.ms === settings.defaultWindowMs) ?? WINDOW_OPTIONS[0];
     const [option, setOption] = useState<WindowOption>(findDefault);
     const [customRange, setCustomRange] = useState<TimeRange | null>(null);
@@ -38,7 +38,7 @@ export function MonitorWindowProvider({children}: {children: React.ReactNode}) {
     }, [settings.defaultWindowMs]);
 
     const value = useMemo<MonitorWindowContextValue>(() => ({
-        option,
+        option: {...option, label: t(option.label)},
         customRange,
         chartsVisible,
         selectOption: (opt: WindowOption) => {
@@ -50,7 +50,7 @@ export function MonitorWindowProvider({children}: {children: React.ReactNode}) {
             setOption(WINDOW_OPTIONS[WINDOW_OPTIONS.length - 1]);
         },
         setChartsVisible,
-    }), [option, customRange, chartsVisible]);
+    }), [option, customRange, chartsVisible, t]);
 
     return <MonitorWindowContext.Provider value={value}>{children}</MonitorWindowContext.Provider>;
 }
