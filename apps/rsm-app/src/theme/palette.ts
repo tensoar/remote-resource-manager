@@ -61,14 +61,14 @@ export const lightPalette: AppPalette = {
     background: '#f6f7f9',
     card: '#ffffff',
     cardAlt: '#f8fafc',
-    elevated: '#f3f5f8',
+    elevated: '#f1f0f0',
     active: '#eef2f7',
     border: '#eef1f5',
     borderStrong: '#e2e8f0',
     divider: '#eef1f5',
     text: '#1f2937',
-    textSecondary: '#475569',
-    textMuted: '#64748b',
+    textSecondary: '#0f172a',
+    textMuted: '#585859',
     textFaint: '#94a3b8',
     primary: '#2563eb',
     primarySoft: '#e0ebff',
@@ -83,7 +83,7 @@ export const lightPalette: AppPalette = {
     codeText: '#e2e8f0',
     backdrop: 'rgba(15,23,42,0.35)',
     chartGrid: '#eef1f5',
-    chartAxis: '#94a3b8',
+    chartAxis: '#0f172a',
 };
 
 export const darkPalette: AppPalette = {
