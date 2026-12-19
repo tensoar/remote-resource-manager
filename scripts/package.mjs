@@ -761,7 +761,6 @@ docker compose up -d
 - 每个平台的二进制只内置**该平台**的原生模块，不能跨平台混用
 - 部署到 ARM 服务器时，把 \`docker-compose.yaml\` 里挂载的
   \`rsm-manager-linux-amd64\` 改成 \`rsm-manager-linux-arm64\`
-- 交叉构建（在 Windows 上产出 Linux 二进制）已支持，但**建议在目标平台实测一次**
 `;
 
 const AGENT_BINARY_README = `# RSM Agent（二进制版）

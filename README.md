@@ -1,6 +1,8 @@
 # RSM 远程资源管理器
 
-> `AI`实现.
+> Build with AI.
+
+简体中文 | [English](./README.en.md)
 
 一套自托管的服务器监控与文件管理系统。在目标机器装一个轻量 agent，就能在浏览器或手机 App 上查看 CPU/内存/磁盘/网络/Docker 的实时曲线与历史数据，并直接浏览、预览、上传、下载该机器上的文件。
 
@@ -14,8 +16,6 @@
 - [如何启动](#如何启动)
 - [如何打包部署](#如何打包部署)
 - [目录结构](#目录结构)
-- [接口速查](#接口速查)
-- [常见问题](#常见问题)
 
 ---
 
@@ -33,30 +33,20 @@
 | **系统**   | 发行版、内核、架构、主机名、主板、BIOS、序列号、虚拟化                             |
 
 - 实时数据：agent 每 2 秒上送一次，前端 2 秒轮询
-- 历史数据：秒级保留 1 天、分钟级 7 天、3 分钟级 30 天（可配置）
-- 曲线图：标准坐标轴 + 鼠标悬停显示数值 + 单行可滚动图例
+- 历史数据：秒级保留 1 天、分钟级 7 天、3 分钟级 30 天
 
 ### 文件管理
 
-- 目录浏览、面包屑导航（超宽自动滚到当前层级）
+- 目录浏览、面包屑导航
 - 在线预览：图片、文本、PDF、Office、压缩包（Web 端基于 file-viewer）
 - 移动端：图片/文本内嵌预览，其余调用系统应用打开；单独的「分享」入口
 - 上传、下载、重命名、删除、新建目录
-- **WebDAV 服务**：可挂载为网络驱动器（Windows 资源管理器 / macOS Finder / 手机文件管理器）
 - 路径穿越防护、目录白名单（只暴露 `config.yaml` 里 `locations` 指定的目录）
 
 ### 多端
 
 - **Web**：由 manager 直接托管，访问 `http://<IP>:16000` 即用，无需单独部署前端
 - **Android App**：Expo 构建的 APK，与 Web 共用一套代码
-
-### 认证与安全
-
-- **管理员**：JWT 登录，首次访问引导创建账号；密码 scrypt 加盐哈希
-- **Agent**：三重校验 —— 令牌（token）+ RSA 签名验签 + 机器指纹绑定
-  - agent 首次启动用 token 请求 handshake，manager 用私钥签名返回，agent 用配置的公钥验签
-  - 验签通过后用公钥加密机器指纹注册，manager 解密并记录；指纹变化（换机器/克隆）会被拒绝
-- 敏感配置（agent 的 WebDAV 凭据等）用 AES-256 加密存储
 
 ---
 
@@ -95,7 +85,6 @@
 | **Android SDK** | API 34+，含 NDK 27 + CMake 3.31 | 仅构建 APK 需要 |
 | **Docker** | 20+ | 仅部署时需要（开发不需要） |
 
-> Windows 上还需要 `tar`（Win10+ 自带 bsdtar）用于解压 Node 发行包。
 
 安装依赖：
 
@@ -179,15 +168,13 @@ pnpm dev:app-android
 
 ### 首次使用：把 agent 接入 manager
 
-这是**最容易卡住的一步**，必须按顺序做：
-
 **1）在 manager 里创建管理员**
 
 打开 Web → 首次访问会引导设置用户名密码（密码至少 6 位）。
 
 **2）在 manager 里生成 agent 凭据**
 
-「设置 → 客户端 → 添加」，填写名称/IP/端口后保存。保存时会生成并展示：
+「设置 → 客户端 → 添加」，填写Agent信息后保存。会生成并展示：
 
 - `token`：UUID v4 令牌
 - `publicKey`：RSA 公钥（PEM 多行文本）
@@ -317,6 +304,82 @@ cd out/agent/binary
 docker compose up -d
 ```
 
+`docker-compose示例`
+
+```yaml
+# 镜像只装 smartmontools 这一个依赖；二进制 / 配置 / 暴露目录 全部通过 volumes 挂载
+# ⚠️ 启动前请先改 config.yaml 的 manager.host / token / publicKey，并将config.yaml正确挂载，以及下方 ./files 路径
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rsm-agent-binary:1.0.0
+    container_name: rsm-agent
+    restart: unless-stopped
+    network_mode: bridge
+    working_dir: /app
+    ports:
+      - "16700:16700"
+    # smartctl 需通过 ioctl(SG_IO) 直接访问宿主机块设备读取 SMART 与分区信息，
+    # 容器默认能力集不允许；这里放行最小必要权限（比 privileged 更安全）
+    cap_add:
+      - SYS_RAWIO
+      - SYS_ADMIN
+    # Docker 默认设备 cgroup 会拒绝打开块设备。
+    # 按设备主号放行（sd / nvme / dm / vd / md 等），若仍读不到 SMART（如 RAID 卡），
+    # 可临时改为 privileged: true 排查。
+    device_cgroup_rules:
+      - 'b 8:* rmw'
+      - 'b 65:* rmw'
+      - 'b 66:* rmw'
+      - 'b 67:* rmw'
+      - 'b 68:* rmw'
+      - 'b 69:* rmw'
+      - 'b 70:* rmw'
+      - 'b 71:* rmw'
+      - 'b 259:* rmw'
+      - 'b 253:* rmw'
+      - 'b 254:* rmw'
+      - 'b 202:* rmw'
+      - 'b 9:* rmw'
+      - 'c 21:* rmw'
+      - 'c 10:144 rmw'
+    volumes:
+      # 二进制（arm64 服务器请改成 rsm-agent-linux-arm64）
+      - ./rsm-agent-linux-amd64:/app/rsm-agent
+      # 配置
+      - ./config.yaml:/app/config.yaml:ro
+      # ⚠️ 宿主机目录 → 容器内 /data/files（暴漏为webdav的目录，需将config.yaml中配置的apps.locations正确映射挂载）
+      - ./files:/data/files
+      # 宿主机真实块设备：smartctl 读 SMART / 型号 / 容量必须能看到设备节点
+      - /dev:/dev
+      # /sys/block 提供磁盘型号与分区拓扑（systeminformation 的 diskLayout / blockDevices 依赖）
+      - /sys:/sys:ro
+      # 需要监控本机 Docker 时，取消下面一行注释，并把 config.yaml 的 docker.enabled 改为 true
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - TZ=Asia/Shanghai
+      - NODE_ENV=production
+      # 配置文件路径（程序按此环境变量定位配置）
+      - AGENT_CONF=/app/config.yaml
+    command: ["sh", "-c", "chmod +x /app/rsm-agent && exec /app/rsm-agent"]
+```
+
+`Dockerfile示例`：
+
+```yaml
+# 只提供 smartmontools 依赖；agent 二进制、配置、暴露目录均由 docker-compose 挂载
+FROM debian:bookworm-slim
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends smartmontools \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+```
+
 ### 不装 Docker，直接跑二进制
 
 ```bash
@@ -395,94 +458,9 @@ remote-resource-manager/
 
 ---
 
-## 接口速查
+## 截图
 
-统一响应体：`{code: 1000, data: ..., msg: ""}`，`code === 1000` 为成功。
-
-### manager（前端调用）
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| GET | `/api/auth/status` | 是否需要初始化管理员（免登录） |
-| POST | `/api/auth/setup` | 首次创建管理员（免登录） |
-| POST | `/api/auth/login` | 登录，返回 JWT（免登录） |
-| GET | `/api/auth/me` | 当前用户 |
-| POST | `/api/auth/changePassword` | 修改密码 |
-| GET | `/api/manager/getSettings` | 全局设置 |
-| POST | `/api/manager/updateSettings` | 更新设置 |
-| GET | `/api/manager/getAgents` | agent 列表 |
-| POST | `/api/manager/generateAgentCredentials` | 生成 token + RSA 密钥对 |
-| POST | `/api/manager/addAgent` | 添加 agent |
-| POST | `/api/manager/updateAgent` | 更新 agent |
-| POST | `/api/manager/deleteAgent` | 删除 agent |
-| POST | `/api/manager/clearAgentFingerprint` | 清除机器指纹（换机时用） |
-| POST | `/api/manager/kickAgent` | 踢下线 |
-| GET | `/api/manager/queryHistory` | 历史数据（`metric=cpu/mem/disk/net/docker`） |
-| GET | `/api/manager/getLatestSnapshot` | **实时数据唯一来源**（返回 `stale` 标记） |
-| ALL | `/agent/*` | 反向代理到 agent，需 header `rsm-agent-id` 或 query `agentId` |
-
-### agent（经 manager 代理，前缀 `/agent`）
-
-采集（调试用，App 实际数据都走 agent 主动上报的快照）：`/api/getHardwareGeneralInfo`、`getOsGeneralInfo`、`getCpuGeneralInfo`、`getCpuDynamicInfo`、`getCpuUsageInfo`、`getMemGeneralInfo`、`getMemDynamicInfo`、`getMemUsageInfo`、`getGpuDynamicInfo`、`getDiskGeneralInfo`、`getDiskDynamicInfo`、`getDiskUsageInfo`、`getNetworkGeneralInfo`、`getNetworkDynamicInfo`、`getNetworkUsageInfo`、`getDockerServiceInfo`、`getContainers`、`collectSnapshot`
-
-静态信息：`GET /api/refreshStaticInfo`（手动重采 SMART 并立即上报一次，返回 `collectedAt`）
-
-容器：`POST /api/containers/start|stop|restart?id=`、`GET /api/containerInspect?id=`
-
-WebDAV：`/webdav`（HTTP Basic 鉴权，账号见 `config.yaml` 的 `app.webDAV`）
-
-### agent → manager（上报）
-
-`POST /api/agent/auth/handshake`、`POST /api/agent/auth/register`、`POST /api/agent/report`
-
----
-
-## 常见问题
-
-**Q：前端一直显示"暂无数据"**
-
-按顺序排查：
-
-1. agent 是否在跑？`curl http://<agentIP>:16700/api/getOsGeneralInfo`
-2. agent 日志里 handshake / register 是否成功？（token 或 publicKey 错会失败）
-3. manager 里该 agent 是否在线？（被踢下线或指纹不匹配会离线）
-4. `getLatestSnapshot` 返回的 `stale` 是否为 `true`？（agent 没在上送）
-
-**Q：agent 注册失败，日志报验签不通过**
-
-`config.yaml` 里的 `publicKey` 与 manager 侧保存的私钥不配对。重新在 manager 里生成凭据，把新的 token + publicKey 一起替换。
-
-**Q：换了一台机器，agent 提示指纹不匹配**
-
-设计如此（防止 token 泄露后被克隆）。在 manager 里对该 agent 执行「清除指纹」，agent 重启后会重新绑定。
-
-**Q：改了 `config.yaml` 不生效**
-
-- 容器部署：`docker compose restart`（配置是挂载进去的只读文件，改宿主机文件即可）
-- 直接跑二进制：重启进程
-- 注意 `MANAGER_CONF` / `AGENT_CONF` 指向的路径是否就是你在改的那个文件
-
-**Q：Web 端上传大文件失败**
-
-`main.ts` 里 bodyParser 限制 10GB，nginx 反代默认只有 1MB，需要调 `client_max_body_size`。
-
-**Q：手机 App 连不上 manager**
-
-- Manager 地址不能填 `localhost`
-- 云服务器需放行 16000 端口
-- App 是 debug 签名，安装时需允许「未知来源」
-
-**Q：打包时提示 `expo export` 失败**
-
-已内置 2 次重试。若仍失败，手动执行 `cd apps/rsm-app && npx expo export --platform web --output-dir <dir>` 看详细报错；常见原因是 `postinstall` 的 pdfjs 补丁没生效（跑一次 `node scripts/patch-pdfjs.mjs`）。
-
-**Q：打包后 manager 根路径 404**
-
-`config.yaml` 的 `webDir` 指向的目录里没有 `index.html`。binary 版确认 `web/` 与二进制同级；unpack 版确认 `web/` 已生成。
-
----
-
-## 已知限制
-
-- APK 为 **debug 签名**、仅含 **arm64-v8a**，适合内部分发；对外发布需自备 keystore 并配置 release 签名
-- Windows 上磁盘 IO 速率不可用（`systeminformation` 限制）
+![核心](./img/核心.png)
+![Docker](./img/docker.png)
+![文件](./img/文件.png)
+![设置](./img/设置.png)

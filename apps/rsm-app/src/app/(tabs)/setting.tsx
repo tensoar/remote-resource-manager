@@ -15,7 +15,7 @@ import {Card, Separator, Typography} from "heroui-native";
 import AppButton from "@/components/AppButton";
 import {useAgent} from "@/hooks/useAgent";
 import {useSettings, LAYOUT_WIDTH_MAX, LAYOUT_WIDTH_MIN} from "@/hooks/useSettings";
-import type {OverviewColumns} from "@/hooks/useSettings";
+import type {DefaultAgentMode, OverviewColumns} from "@/hooks/useSettings";
 import {WINDOW_OPTIONS} from "@/hooks/useMonitorHistory";
 import {RestHub, IAgentCredentialDraft} from "@/rest";
 import {MessageHub} from "@/util";
@@ -198,7 +198,7 @@ function WidthSlider({value, min, max, step, onChange}: {
 
 export default function Setting(): JSX.Element {
     const {agents, refresh, selectedAgentId, selectAgent} = useAgent();
-    const {settings, setLayoutWidth, setDefaultWindowMs, setOverviewColumns, setLanguage, setTheme, t} = useSettings();
+    const {settings, setLayoutWidth, setDefaultWindowMs, setOverviewColumns, setLanguage, setTheme, setDefaultAgentMode, setDefaultAgentId, t} = useSettings();
     const {colors} = useAppTheme();
     const {user, logout} = useAuth();
     const {width: windowWidth, height: windowHeight} = useWindowDimensions();
@@ -631,6 +631,72 @@ export default function Setting(): JSX.Element {
                     </View>
                     <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
                         {t('双列：宽屏下每行显示两个卡片；单列：每行一个卡片并占满整行。')}
+                    </Typography>
+                </View>
+                <SettingsDivider />
+
+                {/* 登录后默认选中的服务器 */}
+                <View style={{padding: 16, gap: 12}}>
+                    <Typography style={{color: colors.textSecondary, fontSize: 13, lineHeight: 18}}>{t('登录后默认服务器')}</Typography>
+                    <View className="flex flex-row flex-wrap" style={{gap: 8}}>
+                        {([
+                            {value: 'first', label: '列表第一个'},
+                            {value: 'last', label: '上次选择'},
+                            {value: 'fixed', label: '指定服务器'},
+                        ] as {value: DefaultAgentMode; label: string}[]).map(opt => {
+                            const active = settings.defaultAgentMode === opt.value;
+                            return (
+                                <Pressable
+                                    key={opt.value}
+                                    onPress={() => setDefaultAgentMode(opt.value)}
+                                    style={{
+                                        paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8,
+                                        backgroundColor: active ? colors.primarySoft : colors.elevated,
+                                    }}
+                                >
+                                    <Typography style={{fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary, fontSize: 12, lineHeight: 16}}>
+                                        {t(opt.label)}
+                                    </Typography>
+                                </Pressable>
+                            );
+                        })}
+                    </View>
+                    {settings.defaultAgentMode === 'fixed' && (
+                        agents.length === 0 ? (
+                            <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                                {t('暂无客户端，请先在「客户端」中添加')}
+                            </Typography>
+                        ) : (
+                            <View className="flex flex-row flex-wrap" style={{gap: 8}}>
+                                {agents.map(agent => {
+                                    const active = settings.defaultAgentId === agent.id;
+                                    return (
+                                        <Pressable
+                                            key={agent.id}
+                                            onPress={() => setDefaultAgentId(agent.id!)}
+                                            style={{
+                                                paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8,
+                                                backgroundColor: active ? colors.primarySoft : colors.elevated,
+                                            }}
+                                        >
+                                            <Typography style={{fontWeight: active ? '500' : '400', color: active ? colors.primary : colors.textSecondary, fontSize: 12, lineHeight: 16}}>
+                                                {agent.name}
+                                            </Typography>
+                                        </Pressable>
+                                    );
+                                })}
+                            </View>
+                        )
+                    )}
+                    {settings.defaultAgentMode === 'fixed'
+                        && settings.defaultAgentId != null
+                        && !agents.some(a => a.id === settings.defaultAgentId) && (
+                        <Typography style={{color: colors.warning, fontSize: 10, lineHeight: 14}}>
+                            {t('指定的服务器已不存在，登录后将回退到列表第一个。')}
+                        </Typography>
+                    )}
+                    <Typography style={{color: colors.textFaint, fontSize: 10, lineHeight: 14}}>
+                        {t('登录后默认选中的服务器；刷新页面始终保持当前选择。')}
                     </Typography>
                 </View>
             </View>

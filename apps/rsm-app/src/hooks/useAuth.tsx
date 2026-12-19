@@ -13,6 +13,11 @@ interface AuthContextValue {
     user: IAuthUser | null;
     loading: boolean;
     needsSetup: boolean;
+    /**
+     * 登录态变更计数：登录 / 初始化 / 退出 / 失效都会 +1。
+     * 路由守卫依赖它，保证「token 已是 null 时再点退出登录」也能重新触发跳转判定。
+     */
+    authEpoch: number;
     /** 当前 manager 基础地址 */
     serverBaseUrl: string;
     /** 修改 manager 地址（会清理旧地址下的登录态） */
@@ -27,6 +32,7 @@ const AuthContext = createContext<AuthContextValue>({
     user: null,
     loading: true,
     needsSetup: false,
+    authEpoch: 0,
     serverBaseUrl: ServerConfig.getBaseUrl(),
     changeServer: () => {},
     login: async () => ({ok: false}),
@@ -39,20 +45,28 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
     const [user, setUser] = useState<IAuthUser | null>(null);
     const [loading, setLoading] = useState(true);
     const [needsSetup, setNeedsSetup] = useState(false);
+    const [authEpoch, setAuthEpoch] = useState(0);
     const [serverBaseUrl, setServerBaseUrl] = useState(() => ServerConfig.getBaseUrl());
+
+    const bumpEpoch = useCallback(() => setAuthEpoch(e => e + 1), []);
 
     const applyAuth = useCallback((result: IAuthResult) => {
         AuthStorage.setToken(result.token);
         setToken(result.token);
         setUser(result.user);
         setNeedsSetup(false);
-    }, []);
+        bumpEpoch();
+    }, [bumpEpoch]);
 
     const logout = useCallback(() => {
         AuthStorage.clear();
         setToken(null);
         setUser(null);
-    }, []);
+        // 必须 bump：token 已经是 null 时 setToken(null) 传入相同值，
+        // React 会直接 bailout 不重渲染，路由守卫的 effect 也就不会重跑，
+        // 表现为「点击退出登录没有任何反应」。
+        bumpEpoch();
+    }, [bumpEpoch]);
 
     /** 切换 manager 地址：保存后清理登录态，并重新查询目标服务的初始化状态 */
     const changeServer = useCallback((url: string) => {
@@ -63,7 +77,8 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         setUser(null);
         setNeedsSetup(false);
         setServerBaseUrl(url);
-    }, []);
+        bumpEpoch();
+    }, [bumpEpoch]);
 
     // 启动或切换服务地址时查询初始化状态并校验本地 JWT
     useEffect(() => {
@@ -83,10 +98,14 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
                         setUser(me.data);
                         setToken(stored);
                     } else {
-                        AuthStorage.clear();
-                        setToken(null);
+                        // 登录态无效：统一走 logout，保证清 token 与触发跳转判定同时生效
+                        logout();
                     }
                 }
+            } catch (e) {
+                // 任何异常都不能让界面卡在 loading：按登录态无效处理
+                console.warn('auth bootstrap failed', e);
+                if (alive) logout();
             } finally {
                 if (alive) setLoading(false);
             }
@@ -94,7 +113,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         return () => {
             alive = false;
         };
-    }, [serverBaseUrl]);
+    }, [serverBaseUrl, logout]);
 
     // 接口返回 401 时由 AxiosWrapper 发出 logout，这里统一清理登录态
     useEffect(() => {
@@ -126,6 +145,7 @@ export function AuthProvider({children}: {children: React.ReactNode}) {
         user,
         loading,
         needsSetup,
+        authEpoch,
         serverBaseUrl,
         changeServer,
         login,

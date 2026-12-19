@@ -298,6 +298,7 @@ export const enMessages: Record<string, string> = {
     "内存使用率": "Memory usage",
     "内存占用": "Memory usage breakdown",
     "容量使用率": "Capacity usage",
+    "未关联到已挂载分区": "No mounted partition linked to this disk",
     "系统汇总": "System aggregate",
     "读写 IO 速率": "Disk I/O throughput",
     "硬盘挂载点及容量": "Disk mounts and capacity",
@@ -423,6 +424,15 @@ export const enMessages: Record<string, string> = {
     "深色": "Dark",
     "跟随系统": "System",
     "语言与主题保存在当前设备，深色主题在低亮度环境下更舒适。": "Language and theme are saved on this device. Dark theme is easier on the eyes in low light.",
+
+    // 登录后默认服务器
+    "登录后默认服务器": "Default server after sign-in",
+    "列表第一个": "First in list",
+    "上次选择": "Last selected",
+    "指定服务器": "Specific server",
+    "暂无客户端，请先在「客户端」中添加": "No agents yet. Add one under \"Agents\" first.",
+    "指定的服务器已不存在，登录后将回退到列表第一个。": "The specified server no longer exists. It will fall back to the first one in the list after sign-in.",
+    "登录后默认选中的服务器；刷新页面始终保持当前选择。": "The server selected by default after sign-in. Refreshing the page always keeps the current selection.",
 
     // 服务端返回的错误消息（客户端统一经 t() 翻译；未知消息保留原文）
     "系统已初始化，请直接登录": "The system is already initialized. Please sign in.",

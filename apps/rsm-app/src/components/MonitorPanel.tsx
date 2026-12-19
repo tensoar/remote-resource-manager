@@ -5,14 +5,17 @@ import {
     IDockerContainerInfo, IDockerServiceInfo, IDiskUsageInfo, IMemUsageInfo,
     IMonitorSnapshot, INetworkUsageInfo, IStaticInfo,
     ICpuUsageInfo, IHistoryResult, SeriesName,
-    formatBytes, formatByteRate, formatDateTime,
+    formatBytes, formatByteRate, formatDateTime, formatMegabytes, formatLinkSpeed,
 } from "@rsm/shared-all";
 import LineChart, {ChartSeries} from "@/components/LineChart";
+import CellTooltip from "@/components/CellTooltip";
 import {ActionMenu, RowMenuButton, type ActionMenuRect} from "@/components/ActionMenu";
 import {ConfirmDialog} from "@/components/ConfirmDialog";
 import Svg, {Line as SvgLine, Path as SvgPath} from "react-native-svg";
 import {RestHub} from "@/rest";
 import {MessageHub} from "@/util";
+import {deviceBaseName, ownMountsOf} from "@/util/diskOwnership";
+import type {AnchorRect} from "@/util/tooltipPosition";
 import {DAY_MS, useMonitorHistory} from "@/hooks/useMonitorHistory";
 import {useMonitorWindow} from "@/hooks/useMonitorWindow";
 import {useSettings} from "@/hooks/useSettings";
@@ -483,14 +486,14 @@ function BasicTab({staticInfo, twoColumn}: {staticInfo?: IStaticInfo; twoColumn:
                     })},
                     {k: `IPv4 ${i + 1}`, v: txt(n.ip4)},
                     {k: `MAC ${i + 1}`, v: txt(n.mac)},
-                    {k: t('速率 {index}', {index: i + 1}), v: n.speed ? `${n.speed} Mbps` : '-'},
+                    {k: t('速率 {index}', {index: i + 1}), v: n.speed ? formatLinkSpeed(n.speed) : '-'},
                     {k: `MTU ${i + 1}`, v: txt(n.mtu)},
                 ]))} twoColumn={twoColumn} />
             )}
             {gpus && gpus.length > 0 && (
                 <InfoCard icon={<Monitor size={18} color="#f97316" />} color="#f97316" title={t('显卡')} subtitle={t('{count} 个', {count: gpus.length})} items={gpus.flatMap((g, i) => ([
                     {k: t('显卡 {index}', {index: i + 1}), v: `${txt(g.vendor)} ${txt(g.model)}`},
-                    {k: t('显存 {index}', {index: i + 1}), v: g.vram ? `${g.vram} MB` : '-'},
+                    {k: t('显存 {index}', {index: i + 1}), v: g.vram ? formatMegabytes(g.vram) : '-'},
                     {k: t('驱动 {index}', {index: i + 1}), v: txt(g.driverVersion)},
                 ]))} twoColumn={twoColumn} />
             )}
@@ -666,6 +669,51 @@ function toChartSeries(result: IHistoryResult | null, pick?: (name: string) => b
     }));
 }
 
+/** 单位阶梯：factor 为相对基准单位的换算倍数，按升序排列 */
+interface UnitStep {
+    unit: string;
+    factor: number;
+}
+
+/** 内存容量阶梯（基准 MB）：超过 1G 时升到 GB */
+const MEM_UNIT_STEPS: UnitStep[] = [
+    {unit: 'MB', factor: 1},
+    {unit: 'GB', factor: 1024},
+];
+/** 网络速率阶梯（基准 KB/s）：超过 1M/s、1G/s 时逐级升档 */
+const NET_UNIT_STEPS: UnitStep[] = [
+    {unit: 'KB/s', factor: 1},
+    {unit: 'MB/s', factor: 1024},
+    {unit: 'GB/s', factor: 1024 * 1024},
+];
+
+/**
+ * 按系列最大值挑选单位并整体缩放数值。
+ * 图表的 fmtVal 对 >=10000 的值会加 k 前缀（16384 MB -> "16.4kMB"），
+ * 所以必须在数据侧升档，保证读数始终落在可读区间。
+ * 同一张图内所有系列共用同一单位，避免图例单位不一致。
+ */
+function scaleSeries(series: ChartSeries[], steps: UnitStep[]): {series: ChartSeries[]; unit: string} {
+    let max = 0;
+    for (const s of series) {
+        for (const p of s.points) {
+            if (Number.isFinite(p.value)) max = Math.max(max, Math.abs(p.value));
+        }
+    }
+    let pick = steps[0];
+    for (const st of steps) {
+        if (max >= st.factor) pick = st;
+    }
+    if (pick.factor === 1) return {series, unit: pick.unit};
+    return {
+        series: series.map(s => ({
+            ...s,
+            points: s.points.map(p => ({ts: p.ts, value: Number.isFinite(p.value) ? p.value / pick.factor : p.value})),
+        })),
+        unit: pick.unit,
+    };
+}
+
 /** 仅复制用于展示的系列名，保留历史数据中的中文内部标识与匹配逻辑 */
 function MonitorLineChart({series, ...props}: React.ComponentProps<typeof LineChart>) {
     const {t, lang} = usePanel();
@@ -681,6 +729,9 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
     const {t, colors} = usePanel();
     const [coreView, setCoreView] = useState<'line' | 'grid'>('line');
     const coreSeries = toChartSeries(cpuHistory, n => n.startsWith('核心'));
+    // 容量类曲线按最大值自适应单位：超过 1G 时整体换成 GB，避免出现 "16.4kMB"
+    const memOccupy = scaleSeries(toChartSeries(memHistory, n => MEM_OCCUPY_NAMES.includes(n)), MEM_UNIT_STEPS);
+    const swapUsed = scaleSeries(toChartSeries(memHistory, n => n === SeriesName.mem.swapUsed), MEM_UNIT_STEPS);
     return (
         <View className="gap-3">
             {/* 静态信息在上（CPU / 内存尽量展示更多细节） */}
@@ -693,7 +744,7 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
                     {k: t('处理器数量'), v: txt(staticInfo?.cpu?.processors)},
                     {k: t('插槽'), v: txt(staticInfo?.cpu?.socket)},
                     {k: t('频率范围'), v: staticInfo?.cpu ? `${staticInfo.cpu.speedMin} - ${staticInfo.cpu.speedMax} GHz` : '-'},
-                    {k: t('当前频率'), v: cpu ? `${cpu.currentSpeed} MHz` : '-'},
+                    {k: t('当前频率'), v: cpu ? `${cpu.currentSpeed} GHz` : '-'},
                     {k: t('温度'), v: cpu && cpu.temperature != null ? `${cpu.temperature}℃` : '-'},
                     {k: t('电压'), v: txt(staticInfo?.cpu?.voltage)},
                     {
@@ -775,11 +826,11 @@ function CoreTab({cpu, mem, staticInfo, cpuHistory, memHistory, twoColumn}: {
                 <ChartCard title={t('内存使用率')} unit="%" twoColumn={twoColumn} icon={<MemoryStick size={15} color="#06b6d4" />}>
                     <MonitorLineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.usagePercent)} height={190} unit="%" />
                 </ChartCard>
-                <ChartCard title={t('内存占用')} unit="MB" twoColumn={twoColumn} icon={<Layers size={15} color="#06b6d4" />}>
-                    <MonitorLineChart series={toChartSeries(memHistory, n => MEM_OCCUPY_NAMES.includes(n))} height={190} unit="MB" />
+                <ChartCard title={t('内存占用')} unit={memOccupy.unit} twoColumn={twoColumn} icon={<Layers size={15} color="#06b6d4" />}>
+                    <MonitorLineChart series={memOccupy.series} height={190} unit={memOccupy.unit} />
                 </ChartCard>
-                <ChartCard title={t('Swap 使用')} unit="MB" twoColumn={twoColumn} icon={<HardDrive size={15} color={colors.textMuted} />}>
-                    <MonitorLineChart series={toChartSeries(memHistory, n => n === SeriesName.mem.swapUsed)} height={190} unit="MB" />
+                <ChartCard title={t('Swap 使用')} unit={swapUsed.unit} twoColumn={twoColumn} icon={<HardDrive size={15} color={colors.textMuted} />}>
+                    <MonitorLineChart series={swapUsed.series} height={190} unit={swapUsed.unit} />
                 </ChartCard>
             </View>
         </View>
@@ -1064,25 +1115,45 @@ function CellText({text, dim, className, textStyle}: {
         <Typography className={className} style={[{fontSize: 12, lineHeight: 16, color: colors.textSecondary}, textStyle]} numberOfLines={1}>{text}</Typography>
     );
     const [hover, setHover] = useState(false);
+    const [anchor, setAnchor] = useState<AnchorRect | null>(null);
+    const cellRef = useRef<View>(null);
+
+    /** 读取单元格在视口中的位置；浮窗用 fixed 定位挂到 body，不受列宽与祖先裁剪影响 */
+    const measure = useCallback((el?: HTMLElement | null) => {
+        const node = el ?? (cellRef.current as unknown as HTMLElement | null);
+        if (!node?.getBoundingClientRect) return;
+        const r = node.getBoundingClientRect();
+        setAnchor({left: r.left, top: r.top, right: r.right, bottom: r.bottom});
+    }, []);
+
+    // 悬停期间页面滚动 / 窗口缩放时同步浮窗位置，避免浮窗留在原地
+    useEffect(() => {
+        if (!hover || Platform.OS !== 'web' || typeof window === 'undefined') return;
+        const onChange = () => measure();
+        window.addEventListener('scroll', onChange, true);
+        window.addEventListener('resize', onChange);
+        return () => {
+            window.removeEventListener('scroll', onChange, true);
+            window.removeEventListener('resize', onChange);
+        };
+    }, [hover, measure]);
+
     if (Platform.OS === 'web') {
         return (
             <View
-                style={{...baseStyle, position: 'relative'}}
-                {...({onMouseEnter: () => setHover(true), onMouseLeave: () => setHover(false)} as any)}
+                ref={cellRef}
+                style={baseStyle}
+                {...({
+                    // 优先用事件目标测量（比 ref 更可靠），ref 作为滚动时的回退
+                    onMouseEnter: (e: any) => {
+                        measure(e?.currentTarget as HTMLElement | null);
+                        setHover(true);
+                    },
+                    onMouseLeave: () => setHover(false),
+                } as any)}
             >
                 {content}
-                {hover && (
-                    <View
-                        pointerEvents="none"
-                        style={{
-                            position: 'absolute', bottom: '100%', left: 0, marginBottom: 6, zIndex: 80,
-                            backgroundColor: colors.codeBackground, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4,
-                            minWidth: 80, maxWidth: 360,
-                        }}
-                    >
-                        <Typography style={{fontSize: 11, lineHeight: 15, color: colors.codeText}}>{text}</Typography>
-                    </View>
-                )}
+                {hover && anchor && <CellTooltip text={text} anchor={anchor} colors={colors} />}
             </View>
         );
     }
@@ -1152,29 +1223,17 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
         return {read: disk?.ioReadSec ?? 0, write: disk?.ioWriteSec ?? 0, own: false};
     };
 
-    const baseName = (p?: string) => (p || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
+    const baseName = (p?: string) => deviceBaseName(p);
 
-    /** 该物理磁盘关联的挂载点（通过块设备名匹配） */
-    const mountsOf = (d: DiskLayoutItem): string[] => {
-        const base = baseName(d.device);
-        const blocks = staticInfo?.disk?.block ?? [];
-        const mounts = blocks
-            .filter(b => {
-                const bn = baseName(b.name);
-                const bd = baseName(b.device);
-                return !!base && (bn === base || bd === base || bn.startsWith(base) || bd.startsWith(base));
-            })
-            .map(b => b.mount)
-            .filter(Boolean);
-        return Array.from(new Set(mounts));
-    };
+    /** 该物理磁盘自己的挂载点（实时 fsSize 的来源设备 + 静态块设备两路匹配） */
+    const mountsOf = (d: DiskLayoutItem): string[] =>
+        ownMountsOf(d, disk?.fsSize, staticInfo?.disk?.block);
 
-    /** 容量使用率曲线：优先该磁盘挂载点，缺失时回退全部挂载点 */
+    /** 容量使用率曲线：只画这块盘自己的分区；关联不到就留空，绝不回退到全部挂载点 */
     const capacitySeriesOf = (d: DiskLayoutItem) => {
         const mounts = mountsOf(d);
-        const own = toChartSeries(diskHistory, n => mounts.some(m => n === SeriesName.disk.fs(m)));
-        if (own.length > 0) return own;
-        return toChartSeries(diskHistory, n => n.startsWith('磁盘 ')).slice(0, 4);
+        if (mounts.length === 0) return [];
+        return toChartSeries(diskHistory, n => mounts.some(m => n === SeriesName.disk.fs(m)));
     };
 
     /** IO 读写曲线：优先独立磁盘序列，缺失时回退系统汇总 */
@@ -1197,12 +1256,14 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
             {/* 1. 每个硬盘两张实时卡片：左侧容量曲线卡，右侧 IO 曲线卡 */}
             {layout.map((d, i) => {
                 const r = rateOf(d);
+                const ownMounts = mountsOf(d);
+                const capacitySeries = capacitySeriesOf(d);
                 // 卡片排列与宽度由展示模式决定；曲线高度只按屏幕宽度自适应
                 const chartH = compactScreen ? 130 : 150;
                 const cardW = twoColumn ? '49.5%' : '100%';
                 return (
                     <View key={`${d.device}-${i}`} style={{flexDirection: twoColumn ? 'row' : 'column', gap: 12, justifyContent: 'space-between'}}>
-                        {/* 容量使用率卡片 */}
+                        {/* 容量使用率卡片：只统计这块盘自己的分区 */}
                         <Card className="gap-2 p-4" style={{borderRadius: 12, backgroundColor: colors.card, width: cardW}}>
                             <View className="flex flex-row items-center gap-2 flex-wrap">
                                 <HardDrive size={15} color="#0ea5e9" />
@@ -1213,8 +1274,20 @@ function DiskTab({disk, staticInfo, diskHistory, twoColumn, refreshingSmart, sma
                                     {formatBytes(d.size)} · {txt(d.type)}
                                 </Typography>
                             </View>
-                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>{t('容量使用率')}</Typography>
-                            <MonitorLineChart series={capacitySeriesOf(d)} height={chartH} unit="%" />
+                            <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}} numberOfLines={2}>
+                                {ownMounts.length > 0
+                                    ? `${t('容量使用率')} · ${ownMounts.join(' / ')}`
+                                    : t('容量使用率')}
+                            </Typography>
+                            {capacitySeries.length > 0 ? (
+                                <MonitorLineChart series={capacitySeries} height={chartH} unit="%" />
+                            ) : (
+                                <View style={{height: chartH, alignItems: 'center', justifyContent: 'center'}}>
+                                    <Typography style={{fontSize: 11, lineHeight: 16, color: colors.textMuted}}>
+                                        {t('未关联到已挂载分区')}
+                                    </Typography>
+                                </View>
+                            )}
                         </Card>
 
                         {/* 读写 IO 卡片 */}
@@ -1403,7 +1476,7 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
     const rows: string[][] = ifaces.length > 0
         ? ifaces.map(n => ([
             txt(n.iface), txt(n.operstate), txt(n.ip4), txt(n.ip4subnet), txt(n.ip6), txt(n.mac),
-            n.speed ? `${n.speed} Mbps` : '-', txt(n.mtu), txt(n.duplex), txt(n.type),
+            n.speed ? formatLinkSpeed(n.speed) : '-', txt(n.mtu), txt(n.duplex), txt(n.type),
             yesNo(n.default, t), yesNo(n.virtual, t), yesNo(n.dhcp, t), txt(n.dnsSuffix),
         ]))
         : live.map(n => ([
@@ -1457,27 +1530,34 @@ function NetTab({net, staticInfo, netHistory, twoColumn}: {
             {/* 每个网口一张实时吞吐卡片 */}
             {live.length > 0 && (
                 <View style={{flexDirection: 'row', flexWrap: 'wrap', rowGap: 12, justifyContent: 'space-between'}}>
-                    {live.map(n => (
-                        <ChartCard
-                            key={n.iface}
-                            title={n.iface}
-                            unit="KB/s"
-                            twoColumn={twoColumn}
-                            icon={<Network size={15} color="#0ea5e9" />}
-                            extra={
-                                <View className="flex flex-row items-center" style={{gap: 10}}>
-                                    <Typography style={{fontSize: 10, color: colors.textMuted}}>↓ {formatByteRate(n.rxSec)}</Typography>
-                                    <Typography style={{fontSize: 10, color: colors.textMuted}}>↑ {formatByteRate(n.txSec)}</Typography>
-                                </View>
-                            }
-                        >
-                            <MonitorLineChart
-                                series={toChartSeries(netHistory, name => name === SeriesName.net.rx(n.iface) || name === SeriesName.net.tx(n.iface))}
-                                height={170}
-                                unit="KB/s"
-                            />
-                        </ChartCard>
-                    ))}
+                    {live.map(n => {
+                        // 速率曲线按最大值自适应单位：超过 1M/s、1G/s 时逐级升档
+                        const throughput = scaleSeries(
+                            toChartSeries(netHistory, name => name === SeriesName.net.rx(n.iface) || name === SeriesName.net.tx(n.iface)),
+                            NET_UNIT_STEPS,
+                        );
+                        return (
+                            <ChartCard
+                                key={n.iface}
+                                title={n.iface}
+                                unit={throughput.unit}
+                                twoColumn={twoColumn}
+                                icon={<Network size={15} color="#0ea5e9" />}
+                                extra={
+                                    <View className="flex flex-row items-center" style={{gap: 10}}>
+                                        <Typography style={{fontSize: 10, color: colors.textMuted}}>↓ {formatByteRate(n.rxSec)}</Typography>
+                                        <Typography style={{fontSize: 10, color: colors.textMuted}}>↑ {formatByteRate(n.txSec)}</Typography>
+                                    </View>
+                                }
+                            >
+                                <MonitorLineChart
+                                    series={throughput.series}
+                                    height={170}
+                                    unit={throughput.unit}
+                                />
+                            </ChartCard>
+                        );
+                    })}
                 </View>
             )}
         </View>

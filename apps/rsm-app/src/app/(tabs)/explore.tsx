@@ -675,7 +675,13 @@ export default function ExploreTab(): JSX.Element {
             {/* 文件预览（文本 / 图片，Web 与移动端通用） */}
             <Modal visible={!!preview} transparent animationType="fade" onRequestClose={closePreview}>
                 <View style={{flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.backdrop, padding: 20}}>
-                    <View style={{width: '100%', maxWidth: 820, maxHeight: '84%', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 12, padding: 14, gap: 10}}>
+                    <View style={{
+                        width: '100%',
+                        // 预览器工具栏（搜索 + 缩放 + 下载/打印/HTML + 主题）需要足够宽度才能排成一行：
+                        // 原来固定 820 会让主题切换按钮折到第二行，这里放宽到 1200 并跟随窗口宽度
+                        maxWidth: Math.max(360, Math.min(1200, winW - 40)),
+                        maxHeight: '84%', backgroundColor: colors.card, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 12, padding: 14, gap: 10,
+                    }}>
                         <View className="flex flex-row items-center justify-between">
                             <Typography className="font-semibold" style={{fontSize: 14, flex: 1, color: colors.text}} numberOfLines={1}>
                                 {preview?.name}

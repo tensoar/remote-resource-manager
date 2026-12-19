@@ -44,7 +44,7 @@ export interface ICpuUsageInfo {
     loadAvg5?: number;
     /** 系统平均负载：15 分钟 */
     loadAvg15?: number;
-    /** 当前频率（MHz） */
+    /** 当前频率（GHz） */
     currentSpeed: number;
     /** 温度（℃） */
     temperature: number;

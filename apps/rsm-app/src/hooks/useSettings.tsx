@@ -9,6 +9,14 @@ import {type ThemeMode} from "@/theme/palette";
 
 export type OverviewColumns = 'double' | 'single';
 
+/**
+ * 登录后默认选中的服务器策略：
+ * - first：列表第一个（与旧行为一致）
+ * - last：上次选择的服务器
+ * - fixed：设置里指定的服务器
+ */
+export type DefaultAgentMode = 'first' | 'last' | 'fixed';
+
 export interface AppSettings {
     /** 主题布局最大宽度（px） */
     layoutWidth: number;
@@ -20,6 +28,10 @@ export interface AppSettings {
     language: Language;
     /** 主题模式，默认浅色 */
     theme: ThemeMode;
+    /** 登录后默认选中的服务器策略 */
+    defaultAgentMode: DefaultAgentMode;
+    /** defaultAgentMode 为 fixed 时指定的服务器 id */
+    defaultAgentId: number | null;
 }
 
 export const LAYOUT_WIDTH_MIN = 1000;
@@ -32,6 +44,8 @@ const DEFAULT_SETTINGS: AppSettings = {
     overviewColumns: 'double',
     language: DEFAULT_LANGUAGE,
     theme: 'light',
+    defaultAgentMode: 'first',
+    defaultAgentId: null,
 };
 
 interface SettingsContextValue {
@@ -41,6 +55,8 @@ interface SettingsContextValue {
     setOverviewColumns: (v: OverviewColumns) => void;
     setLanguage: (v: Language) => void;
     setTheme: (v: ThemeMode) => void;
+    setDefaultAgentMode: (v: DefaultAgentMode) => void;
+    setDefaultAgentId: (v: number | null) => void;
     /** 翻译函数：随当前语言变化，组件中使用 t('中文原文') */
     t: (key: string, params?: Record<string, string | number>) => string;
 }
@@ -52,11 +68,22 @@ const SettingsContext = createContext<SettingsContextValue>({
     setOverviewColumns: () => {},
     setLanguage: () => {},
     setTheme: () => {},
+    setDefaultAgentMode: () => {},
+    setDefaultAgentId: () => {},
     t: key => key,
 });
 
 function normalizeTheme(value: unknown): ThemeMode {
     return value === 'dark' || value === 'system' ? value : 'light';
+}
+
+function normalizeDefaultAgentMode(value: unknown): DefaultAgentMode {
+    return value === 'last' || value === 'fixed' ? value : 'first';
+}
+
+function normalizeAgentId(value: unknown): number | null {
+    const id = Number(value);
+    return Number.isInteger(id) && id > 0 ? id : null;
 }
 
 function loadSettings(): AppSettings {
@@ -71,6 +98,8 @@ function loadSettings(): AppSettings {
             overviewColumns: parsed?.overviewColumns === 'single' ? 'single' : 'double',
             language: normalizeLanguage(parsed?.language),
             theme: normalizeTheme(parsed?.theme),
+            defaultAgentMode: normalizeDefaultAgentMode(parsed?.defaultAgentMode),
+            defaultAgentId: normalizeAgentId(parsed?.defaultAgentId),
         };
     } catch {
         return DEFAULT_SETTINGS;
@@ -109,6 +138,8 @@ export function SettingsProvider({children}: {children: React.ReactNode}) {
         setOverviewColumns: (v: OverviewColumns) => setSettings(s => ({...s, overviewColumns: v})),
         setLanguage: (v: Language) => setSettings(s => ({...s, language: v})),
         setTheme: (v: ThemeMode) => setSettings(s => ({...s, theme: v})),
+        setDefaultAgentMode: (v: DefaultAgentMode) => setSettings(s => ({...s, defaultAgentMode: v})),
+        setDefaultAgentId: (v: number | null) => setSettings(s => ({...s, defaultAgentId: normalizeAgentId(v)})),
         t: (key, params) => translate(language, key, params),
     };
 
