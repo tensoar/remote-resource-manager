@@ -93,7 +93,7 @@ git clone <repo> && cd remote-resource-manager
 pnpm install
 ```
 
-`postinstall` 会自动执行 `scripts/patch-pdfjs.mjs`（给 pdfjs 打补丁，见[踩坑清单](#开发注意事项踩坑清单)第 9 条），**不要跳过**。
+`postinstall` 会自动执行 `scripts/patch-pdfjs.mjs`。
 
 Web 端 PDF/Office/压缩包在线预览依赖 `apps/rsm-app/public/file-viewer/` 下的 Worker/WASM 资源（约 186MB）。该目录由 `file-viewer-copy-assets` CLI 从依赖包复制生成，**已加入 `.gitignore` 不入库**，首次拉取代码后需要生成一次：
 
@@ -255,16 +255,6 @@ out/
 └── app/
     └── rsm-app-1.0.0-arm64.apk          87 MB
 ```
-
-### binary 与 unpack 怎么选
-
-| | `binary/` | `unpack/` |
-|---|---|---|
-| 运行依赖 | 无（内置 Node 22 运行时） | 需要 Node 22 或 Docker |
-| Docker 部署 | **基础镜像 + 挂载，无需 build** | 需要 `docker compose build` |
-| 适合场景 | 生产部署、快速交付 | 需要改依赖/调试 |
-
-**推荐 binary**：镜像不用构建，启动快，体积小。
 
 ### 部署 manager（binary）
 

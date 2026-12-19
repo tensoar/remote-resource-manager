@@ -94,7 +94,7 @@ git clone <repo> && cd remote-resource-manager
 pnpm install
 ```
 
-`postinstall` automatically runs `scripts/patch-pdfjs.mjs` (patches pdfjs — see item 9 of the development pitfalls list). **Do not skip it.**
+`postinstall` automatically runs `scripts/patch-pdfjs.mjs`. **Do not skip it.**
 
 Online preview of PDF / Office / archives on the Web relies on the Worker/WASM assets under `apps/rsm-app/public/file-viewer/` (about 186 MB). That directory is generated from the dependency packages by the `file-viewer-copy-assets` CLI and is **git-ignored**, so it must be generated once after the first clone:
 
@@ -255,16 +255,6 @@ out/
 └── app/
     └── rsm-app-1.0.0-arm64.apk          87 MB
 ```
-
-### binary vs unpack — which one?
-
-| | `binary/` | `unpack/` |
-|---|---|---|
-| Runtime dependency | None (Node 22 runtime bundled) | Requires Node 22 or Docker |
-| Docker deployment | **Base image + volumes, no build needed** | Requires `docker compose build` |
-| Best for | Production deployment, quick delivery | Modifying dependencies / debugging |
-
-**`binary` is recommended**: no image build, fast startup, small footprint.
 
 ### Deploying the manager (binary)
 
