@@ -86,6 +86,12 @@ export interface IDiskUsageInfo {
         available: number;
         /** 使用率（%） */
         use: number;
+        /**
+         * 该挂载点所属的物理磁盘设备路径（如 /dev/sdb）。
+         * 由 agent 通过 sysfs 解析，LVM / RAID 等跨多盘时会有多个；
+         * 旧版 agent 不上送该字段，前端回退到设备名匹配。
+         */
+        disks?: string[];
     }[];
     /** 磁盘整体 IO 速率（字节/秒） */
     ioReadSec: number;

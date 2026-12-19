@@ -1,6 +1,8 @@
 import {Inject, Injectable, Logger} from "@nestjs/common";
 import si from "systeminformation";
 import os from "node:os";
+import path from "node:path";
+import {existsSync} from "node:fs";
 import {readFile} from "node:fs/promises";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
@@ -12,6 +14,7 @@ import {
     IOSGeneralInfo
 } from "@rsm/shared-all";
 import {DockerService} from "./DockerService.js";
+import {collectHostFsSize, resolveDisksOfDevice, resolveSysBases} from "../util/hostDisk.js";
 
 /**
  * 单项采集超时（毫秒）。
@@ -57,6 +60,10 @@ export class SystemInfoService {
     private readonly warned = new Set<string>();
     /** smartctl 失败只提示一次 */
     private smartWarned = false;
+    /** 宿主机挂载点采集已提示过启用 */
+    private hostFsLogged = false;
+    /** 宿主机挂载点采集失败只提示一次 */
+    private hostFsWarned = false;
     /** 静态信息（含 SMART）缓存与最近一次采集完成时间 */
     private staticInfoCache: IStaticInfo | null = null;
     private staticInfoCollectedAt = 0;
@@ -298,21 +305,70 @@ export class SystemInfoService {
     /** 获取磁盘使用率与 IO 速率 */
     async getDiskUsageInfo(): Promise<IDiskUsageInfo> {
         const io = await si.disksIO();
-        const fsSize = await si.fsSize();
+        const fsSize = await this.collectFsSize();
         return {
-            fsSize: fsSize.map((f: any) => ({
-                fs: f.fs,
-                type: f.type,
-                mount: f.mount,
-                size: f.size,
-                used: f.used,
-                available: f.available,
-                use: f.use,
-            })),
+            fsSize,
             ioReadSec: io?.rIO_sec ?? 0,
             ioWriteSec: io?.wIO_sec ?? 0,
             perDisk: await this.getPerDiskIO(),
         };
+    }
+
+    /**
+     * 宿主机根目录在容器内的只读挂载点（compose: `- /:/host:ro,rslave`）。
+     * 存在 `<root>/proc/1/mountinfo` 才认为可用；否则返回 null，回退到容器内 df。
+     */
+    private hostRootfs(): string | null {
+        if (process.platform !== 'linux') return null;
+        const root = process.env.AGENT_HOST_ROOTFS || '/host';
+        return existsSync(path.join(root, 'proc', '1', 'mountinfo')) ? root : null;
+    }
+
+    /**
+     * 采集挂载点容量，并为每条挂载解析所属物理磁盘。
+     * 容器部署时优先读宿主机 mountinfo（容器内 df 看不到宿主机数据盘），
+     * 并通过 sysfs 回溯 LVM / RAID 归属；否则退回 systeminformation 的 fsSize。
+     */
+    private async collectFsSize(): Promise<IDiskUsageInfo['fsSize']> {
+        const hostRoot = this.hostRootfs();
+        if (hostRoot) {
+            try {
+                const hostFs = await collectHostFsSize(hostRoot);
+                if (hostFs && hostFs.length > 0) {
+                    if (!this.hostFsLogged) {
+                        this.hostFsLogged = true;
+                        this.logger.log(`已启用宿主机挂载点采集（${hostRoot}），共 ${hostFs.length} 个挂载点`);
+                        this.logger.log(`  sysfs 根：${resolveSysBases(hostRoot).join(', ') || '无（将按设备命名规则兜底）'}`);
+                        // 归属解析结果只在首次打印，便于排查「某块盘显示未关联」
+                        for (const f of hostFs) {
+                            const disks = f.disks?.length ? f.disks.join(',') : '未解析';
+                            this.logger.log(
+                                `  挂载 ${f.mount} ← ${f.fs}（dev=${f.devNumber ?? '-'} kernel=${f.kernel ?? '-'}）→ 磁盘 ${disks}`,
+                            );
+                        }
+                    }
+                    return hostFs;
+                }
+            } catch (e: any) {
+                if (!this.hostFsWarned) {
+                    this.hostFsWarned = true;
+                    this.logger.warn(`宿主机挂载点采集失败，回退到容器内 df：${e?.message || e}`);
+                }
+            }
+        }
+
+        const local = await si.fsSize();
+        const isLinux = process.platform === 'linux';
+        return local.map((f: any) => ({
+            fs: f.fs,
+            type: f.type,
+            mount: f.mount,
+            size: f.size,
+            used: f.used,
+            available: f.available,
+            use: f.use,
+            disks: isLinux ? resolveDisksOfDevice(f.fs) : [],
+        }));
     }
 
     /**

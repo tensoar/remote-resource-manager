@@ -346,6 +346,9 @@ services:
       - /dev:/dev
       # /sys/block 提供磁盘型号与分区拓扑（systeminformation 的 diskLayout / blockDevices 依赖）
       - /sys:/sys:ro
+      # 宿主机根目录（只读）：容器内 df 看不到宿主机数据盘，靠它读取宿主机真实挂载点与容量
+      # （agent 通过 /host/proc/1/mountinfo + sysfs 解析 LVM / RAID 归属；不需要可整行删除）
+      - /:/host:ro,rslave
       # 需要监控本机 Docker 时，取消下面一行注释，并把 config.yaml 的 docker.enabled 改为 true
       # - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
@@ -353,6 +356,8 @@ services:
       - NODE_ENV=production
       # 配置文件路径（程序按此环境变量定位配置）
       - AGENT_CONF=/app/config.yaml
+      # 宿主机根目录在容器内的挂载点（与上面 volumes 的 /host 对应）
+      - AGENT_HOST_ROOTFS=/host
     command: ["sh", "-c", "chmod +x /app/rsm-agent && exec /app/rsm-agent"]
 ```
 

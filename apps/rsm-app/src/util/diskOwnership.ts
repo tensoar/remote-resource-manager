@@ -4,11 +4,10 @@
  * 背景：每个硬盘卡片上的「容量使用率」曲线必须只画这块盘自己的分区，
  * 不能回退成「系统全部挂载点」（否则每块盘画出来的都是同一批曲线）。
  *
- * 数据来源有两路，互补使用：
- * 1. 实时 fsSize（agent 用 df 采集）：`fs` 字段就是来源设备（/dev/sda1、/dev/nvme0n1p1）。
- *    容器内部署时 df 仍会给出宿主机块设备，是最可靠的一路。
- * 2. 静态 blockDevices（agent 用 lsblk / WMI 采集）：块设备 -> 挂载点。
- *    Windows 上 fsSize 的 fs 只有盘符（C:），只能靠这一路关联到物理盘。
+ * 数据来源有三路，按优先级：
+ * 1. agent 上送的 `fsSize[].disks`（sysfs 解析，覆盖 LVM / RAID / 容器部署）—— 有则只按它判定；
+ * 2. 实时 fsSize 的 `fs` 字段（df 的来源设备，/dev/sda1、/dev/nvme0n1p1）；
+ * 3. 静态 blockDevices 的块设备 -> 挂载点（Windows 上 fs 只有盘符 C:，只能靠这一路）。
  *
  * 本模块不依赖 React / RN，可直接转译做单元测试。
  */
@@ -19,6 +18,8 @@ export interface FsEntryLike {
     fs?: string | null;
     /** 挂载点 */
     mount?: string | null;
+    /** agent 通过 sysfs 解析出的物理磁盘归属（如 ['/dev/sdb']）；旧版 agent 不上送 */
+    disks?: string[] | null;
 }
 
 /** 静态块设备条目（IStaticInfo.disk.block 的最小子集） */
@@ -71,7 +72,16 @@ export function ownMountsOf(
     const mounts = new Set<string>();
 
     for (const f of fsSize ?? []) {
-        if (f?.mount && isPartitionOf(deviceBaseName(f.fs), base)) mounts.add(f.mount);
+        if (!f?.mount) continue;
+        // agent 已明确归属（sysfs 解析，能覆盖 LVM / RAID）：只按它判定，不再用设备名猜。
+        // 注意：空数组表示「agent 也没解析出来」，不能当成「明确不属于本盘」，
+        // 否则 agent 解析失败时所有盘都会显示未关联；此时回退设备名匹配。
+        const disks = Array.isArray(f.disks) ? f.disks.filter(Boolean) : null;
+        if (disks && disks.length > 0) {
+            if (disks.some(d => deviceBaseName(d) === base)) mounts.add(f.mount);
+            continue;
+        }
+        if (isPartitionOf(deviceBaseName(f.fs), base)) mounts.add(f.mount);
     }
     for (const b of blocks ?? []) {
         if (!b?.mount) continue;

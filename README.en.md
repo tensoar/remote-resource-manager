@@ -351,6 +351,10 @@ services:
       # /sys/block provides disk models and partition topology (needed by systeminformation's
       # diskLayout / blockDevices)
       - /sys:/sys:ro
+      # host root directory (read-only): df inside the container cannot see the host's data disks,
+      # so this is used to read the real host mount points and capacity
+      # (the agent resolves LVM / RAID ownership via /host/proc/1/mountinfo + sysfs; remove the line if not needed)
+      - /:/host:ro,rslave
       # to monitor the local Docker, uncomment the line below and set docker.enabled to true in config.yaml
       # - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
@@ -358,6 +362,8 @@ services:
       - NODE_ENV=production
       # config file path (the program locates its config through this environment variable)
       - AGENT_CONF=/app/config.yaml
+      # host root directory as mounted inside the container (matches the /host volume above)
+      - AGENT_HOST_ROOTFS=/host
     command: ["sh", "-c", "chmod +x /app/rsm-agent && exec /app/rsm-agent"]
 ```
 

@@ -259,9 +259,35 @@ function upgradeAgentSmartCompose(dest) {
         }
     }
 
+    // 5) 宿主机根目录只读挂载：容器内 df 看不到宿主机数据盘，需要它读取真实挂载点与容量
+    if (!/-\s*\/:\/host\b/.test(text)) {
+        const sysAnchor = /^([ \t]*)(-\s*\/sys:\/sys\S*)[ \t]*$/m;
+        if (sysAnchor.test(text)) {
+            text = text.replace(
+                sysAnchor,
+                `$1$2\n` +
+                `$1  # 宿主机根目录（只读）：读取宿主机真实挂载点与容量（LVM / RAID 归属解析依赖它）\n` +
+                `$1  - /:/host:ro,rslave`,
+            );
+            changes.push('/host');
+        }
+    }
+
+    // 6) AGENT_HOST_ROOTFS 环境变量（与 /host 挂载对应）
+    if (!/AGENT_HOST_ROOTFS/.test(text)) {
+        const confAnchor = /^([ \t]*)(-\s*AGENT_CONF=\S+)[ \t]*$/m;
+        if (confAnchor.test(text)) {
+            text = text.replace(
+                confAnchor,
+                `$1$2\n$1  # 宿主机根目录在容器内的挂载点\n$1  - AGENT_HOST_ROOTFS=/host`,
+            );
+            changes.push('AGENT_HOST_ROOTFS');
+        }
+    }
+
     if (text === before) return;
     fs.writeFileSync(dest, text, 'utf8');
-    log(`  增量补齐 smartmontools 磁盘访问配置（${changes.join('、')}）：${path.relative(ROOT, dest)}`);
+    log(`  增量补齐 agent 容器配置（${changes.join('、')}）：${path.relative(ROOT, dest)}`);
 }
 
 /**
@@ -686,6 +712,9 @@ services:
       - /dev:/dev
       # /sys/block 提供磁盘型号与分区拓扑（systeminformation 的 diskLayout / blockDevices 依赖）
       - /sys:/sys:ro
+      # 宿主机根目录（只读）：容器内 df 看不到宿主机数据盘，靠它读取宿主机真实挂载点与容量
+      # （agent 通过 <root>/proc/1/mountinfo + sysfs 解析 LVM / RAID 归属；不需要可整行删除）
+      - /:/host:ro,rslave
       # 需要监控本机 Docker 时，取消下面一行注释，并把 config.yaml 的 docker.enabled 改为 true
       # - /var/run/docker.sock:/var/run/docker.sock:ro
     environment:
@@ -693,6 +722,8 @@ services:
       - NODE_ENV=production
       # 配置文件路径（程序按此环境变量定位配置）
       - AGENT_CONF=/app/config.yaml
+      # 宿主机根目录在容器内的挂载点（与上面 volumes 的 /host 对应）
+      - AGENT_HOST_ROOTFS=/host
     # 挂载进来的文件默认没有执行权限，启动前补上
     command: ["sh", "-c", "chmod +x /app/rsm-agent && exec /app/rsm-agent"]
 `;
@@ -805,6 +836,8 @@ agent 二进制、配置、暴露目录仍然全部通过 volumes 挂载，不�
 | \`device_cgroup_rules\` | 允许容器打开 sd / nvme / dm 等块设备；只挂载 /dev 时默认会被设备 cgroup 拒绝 |
 | \`/dev:/dev\` | 让容器看到宿主机真实块设备节点 |
 | \`/sys:/sys:ro\` | 提供磁盘型号与分区拓扑 |
+| \`/:/host:ro,rslave\` | 读取宿主机真实挂载点与容量（容器内 df 看不到宿主机数据盘；LVM / RAID 归属解析依赖它）。不需要可整行删除 |
+| \`AGENT_HOST_ROOTFS\` | 上面挂载点对应的容器内路径，默认 \`/host\` |
 
 > 已用最小必要权限替代 \`privileged: true\`，但 \`/dev\` 挂载仍使容器可访问宿主机块设备，
 > 请仅在受信任环境使用。
